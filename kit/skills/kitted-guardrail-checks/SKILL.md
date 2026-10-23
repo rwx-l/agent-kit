@@ -1,5 +1,5 @@
 ---
-name: kitted-guardrail-checks-checks
+name: kitted-guardrail-checks
 version: "0.1.2"
 description: "Use when a workflow step (planning, code review, or a custom step) needs the project's engineering standards, either as constraints before the work is written or as a graded check after, when a skill says to inject, grade, or check standards, or when the user asks 'which rules apply here', 'suppress a rule', 'add a team standard', or 'turn this learning into a rule'. Don't use for general code quality review (use kitted-code-review)."
 source:
