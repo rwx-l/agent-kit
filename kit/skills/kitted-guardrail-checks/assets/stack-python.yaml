@@ -1,0 +1,29 @@
+# Pack `stack-python`: stack rules and patterns. Loaded when listed as `- pack: stack-python`,
+# or by default when the resolver detects the `python` stack.
+# `patterns` attach concrete detection signals to
+# rules by id; entries starting "Not a violation:" are false-positive guards.
+# Schema: references/rule-format.md
+rules:
+- id: TYPE-003
+  title: Python runs mypy or pyright in strict mode
+  severity: MUST
+  why: Strict mode finds missing annotations and None errors that the default mode accepts.
+  phases:
+  - review
+  applies_when:
+  - changing type checker config or adding a Python package
+  rule: Run `mypy --strict` or `pyright` in strict mode.
+patterns:
+  TEST-005:
+  - '`assert True`, `assert 1 == 1`, or a `test_*` body that is only `pass` or has no `assert`'
+  - '`mock.return_value = x` then `assert mock() == x`'
+  - '`@pytest.mark.skip` or `@unittest.skip` with no reason naming a ticket'
+  - '`mock.assert_called()` with no check of arguments or result, as the only assertion'
+  - 'Not a violation: `pytest.raises(...)` blocks, which assert the error'
+  TEST-008:
+  - test that only sets and reads back a dataclass or model field
+  - '`mock.assert_has_calls([...])` on a private helper, where the result is not checked'
+  SEC-008:
+  - '`requirements.txt` or `pyproject.toml` adds a package, but the lockfile (`poetry.lock`, `uv.lock`, pinned `requirements.txt`) is not in the diff'
+  - unpinned requirement (`requests` or `requests>=2`) in an application's lock or requirements file
+  - '`--extra-index-url` to a registry that is not the approved one'

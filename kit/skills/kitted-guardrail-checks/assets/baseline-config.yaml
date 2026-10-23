@@ -1,0 +1,29 @@
+# Pack `baseline-config`: Configuration. Rule ids: CFG-NNN.
+# Schema: references/rule-format.md
+# Retired ids, never reused: CFG-002 (see `merges`).
+
+- id: CFG-001
+  title: One module reads and validates configuration at startup
+  severity: SHOULD
+  why: Scattered reads find a missing or invalid setting only when that code path runs, often in production.
+  phases: [review]
+  merges: [CFG-002]
+  applies_when:
+    - reading an environment variable, adding configuration, or changing startup
+  rule: |
+    Only a single configuration module reads environment variables. Avoid scattered
+    `process.env`, `os.environ`, or `os.Getenv`. It validates against a typed schema (Zod,
+    Pydantic BaseSettings, envconfig) at startup and exits on invalid or missing values.
+  verify: Start the application with a required variable unset and expect a clear startup failure.
+
+- id: CFG-003
+  title: .env.example lists every variable with working local defaults
+  severity: MUST
+  why: A contributor or agent cannot start the app when a variable is undocumented or needs a production secret.
+  phases: [review]
+  applies_when:
+    - adding or renaming an environment variable
+  rule: |
+    `.env.example` lists every variable with a description. Its defaults work for local
+    development unchanged. Production-only secrets never block local startup.
+  verify: Copy `.env.example` to `.env`, run the setup command, and expect a working app.

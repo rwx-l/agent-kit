@@ -1,0 +1,68 @@
+# .kitted/guardrails.yaml — team standards config, committed to the repo.
+# Personal overrides go in .kitted/guardrails.local.yaml. Add it to .gitignore and do
+# not commit it. Its sources, rules, and overrides are added on top of this file.
+
+# Rule sources, loaded in order. A later rule with the same id replaces the
+# earlier one. Each entry is one of:
+#   - pack: <name>          a pack shipped with kitted-guardrail (assets/<name>.yaml)
+#   - path: <file or dir>   your own .yaml rule files: relative to the repo root,
+#                           absolute, or starting with ~
+# Without a `sources:` key, the sources are every general pack below plus the
+# stack packs detected from marker files (go.mod, pom.xml, tsconfig.json,
+# pyproject.toml). With a `sources:` key, only what is listed loads.
+# Print this repo's default list with: python3 <skill>/scripts/resolve.py --suggest
+sources:
+  # Baseline packs. Delete a line to drop a pack, or keep it and suppress rules under `overrides:`.
+  - pack: baseline-contracts
+  - pack: baseline-domain
+  - pack: baseline-code
+  - pack: baseline-observability
+  - pack: baseline-config
+  - pack: baseline-resilience
+  - pack: baseline-events
+  - pack: baseline-data
+  - pack: baseline-testing
+  - pack: baseline-security
+  - pack: baseline-auth
+  - pack: baseline-local
+  # Stack packs: add the ones this repo uses.
+  # - pack: stack-typescript
+  # - pack: stack-go
+  # - pack: stack-java
+  # - pack: stack-python
+  # Your own rules and packs, after the shipped packs so they can replace shipped rules:
+  # - path: docs/standards
+  #   name: project
+  # - path: docs/standards/stack-nestjs.yaml
+  #   name: stack-nestjs
+
+# New rules for this repo, in the same format as a pack (see references/rule-format.md).
+# They load after the sources above, so a rule with a shipped id replaces the shipped rule.
+# For more than a few rules, put them in a file and list it under `sources:` instead.
+rules:
+  # - id: TEAM-001
+  #   title: Admin actions write an audit log entry
+  #   severity: MUST
+  #   phases: [plan, review]
+  #   applies_when:
+  #     - adding or changing an admin route or action
+  #   rule: Every admin action writes an audit entry with actor, action, target, and time.
+  #   why: Without an audit trail, nobody can find who changed what after an incident.
+
+# Change a rule for this repo. Every entry needs `id` and `reason`, and one or both of:
+#   severity: MUST | SHOULD | MAY   change the rule's severity
+#   suppress: true                  turn the rule off (false or unset leaves it on)
+# `id` is exact or a wildcard (OBS-*, AUTH-00?). `until` (YYYY-MM-DD) ends the
+# override after that date. `paths` limits a suppression to matching files.
+overrides:
+  # - id: TEST-002
+  #   severity: MUST
+  #   reason: Integration bugs caused 3 incidents this quarter (#51)
+  # - id: OBS-*
+  #   suppress: true
+  #   reason: Library, not a deployable service
+  # - id: SEC-004
+  #   suppress: true
+  #   reason: Legacy module, migration tracked in #412
+  #   paths: ["src/legacy/*"]
+  #   until: 2026-12-31

@@ -1,0 +1,47 @@
+# Pack `baseline-local`: Local-first verification. Rule ids: LOCAL-NNN.
+# Schema: references/rule-format.md
+
+- id: LOCAL-001
+  title: Clone to running app with documented commands only
+  severity: MUST
+  why: An undocumented setup step slows every new contributor, and stops an agent that cannot ask.
+  phases: [plan, review]
+  applies_when:
+    - changing setup, build, dependencies, or docker-compose
+  rule: |
+    A new contributor goes from `git clone` to a running, verifiable app using only
+    documented commands. Prefer a single command (`make dev`, `docker compose up`).
+  verify: From a clean checkout, run the documented setup and expect the app and tests to run.
+
+- id: LOCAL-002
+  title: Databases ship idempotent seed data
+  severity: MUST
+  why: Without seed data, developers and agents cannot test each feature, role, and state locally.
+  phases: [plan, review]
+  applies_when:
+    - adding a database, table, role, or major feature state
+  rule: Seed data covers all major features, roles, and states. Seed scripts are idempotent.
+  verify: Run the seed script twice and expect success both times with no duplicate data.
+
+- id: LOCAL-003
+  title: E2E and CI checks run locally
+  severity: MUST
+  why: A check that runs only in CI makes feedback slow, and hides a failure until after the push.
+  phases: [plan, review]
+  applies_when:
+    - adding E2E tests or a CI job
+  rule: |
+    E2E tests run against the local environment. Any CI-only step documents why and
+    offers a local approximation.
+  verify: Run the full verification sequence (typecheck, test, lint, E2E) locally and expect it to pass.
+
+- id: LOCAL-004
+  title: Local topology mirrors production
+  severity: SHOULD
+  why: In-memory substitutes behave differently from the real database or queue, so bugs pass locally and fail in production.
+  phases: [plan, review]
+  applies_when:
+    - adding a database, queue, or external service dependency
+  rule: |
+    Use real databases and queues in containers, not in-memory substitutes. Stubs are fine
+    for services that need external accounts.

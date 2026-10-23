@@ -1,0 +1,37 @@
+# Pack `baseline-resilience`: Resilience. Rule ids: RES-NNN.
+# Schema: references/rule-format.md
+
+- id: RES-001
+  title: Every external call has an explicit timeout
+  severity: MUST
+  why: A call with no timeout can wait forever and hold a thread or connection, so one slow dependency stops the service.
+  phases: [plan, review]
+  applies_when:
+    - adding a call to an HTTP service, database, queue, or other external dependency
+    - adding or changing the client, connection, or endpoint used for such a call
+  rule: Set an explicit timeout on every external call. Never rely on library defaults or infinite waits.
+  skip_when: A change to what an existing call sends or reads, such as a query's filter or sort order, through a client that already exists.
+  verify: Make a dependency hang (stub or network delay) and expect the call to fail within its configured timeout.
+
+- id: RES-002
+  title: Retries are bounded, backed off, and only on idempotent operations
+  severity: MUST
+  why: Unbounded retries make an outage worse, and a retry of an operation that is not idempotent does it twice.
+  phases: [plan, review]
+  applies_when:
+    - adding retry logic or a client with retries enabled
+  rule: |
+    Retry only operations that are idempotent or carry an idempotency key. Cap attempts and
+    use exponential backoff with jitter.
+
+- id: RES-003
+  title: Long-running services protect external dependencies with a circuit breaker and fallback
+  severity: SHOULD
+  why: Without a circuit breaker, a failing dependency gets more load and the failure spreads to every service that calls it.
+  phases: [plan, review]
+  applies_when:
+    - adding a dependency on an external service from a long-running service
+  rule: |
+    Wrap each external dependency in a circuit breaker with a defined fallback (cached value,
+    degraded response, or fast failure) decided before the integration is written.
+  skip_when: CLIs and browser frontends. The service's own primary database is not an external service.

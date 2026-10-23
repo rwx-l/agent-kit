@@ -1,0 +1,12 @@
+name: agent-kit
+version: 0.1.2
+description: Engineering skills, guardrails, specifications, and project templates.
+targets:
+  - claude
+  - codex
+
+includes:
+  - skills/
+
+scripts:
+  verify: apm pack --dry-run
