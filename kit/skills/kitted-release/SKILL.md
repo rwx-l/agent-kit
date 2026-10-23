@@ -12,7 +12,7 @@ Cuts the next release for a repo. Detects the release mechanism, previews the ve
 
 ## Platform detection
 
-Read `../_platform/detect.md` to detect whether this repo uses GitHub or GitLab. Use the matching CLI (`gh` or `glab`) throughout.
+Read [platform detection](../kitted-project-resources/references/platform.md) to detect whether this repo uses GitHub or GitLab. Use the matching CLI (`gh` or `glab`) throughout.
 
 ## Prerequisites
 

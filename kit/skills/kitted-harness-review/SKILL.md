@@ -96,7 +96,7 @@ The tests check what the agent thought to test. This step checks the running app
    - **Context:** Does the selected item, or the context the user chose, stay visible while they work below it?
    - **Scroll:** Do long lists scroll inside their regions, while headers and selections stay fixed as the sketch says?
 
-   A failed answer is an IMPORTANT finding against the composition REQ. A screen with no `## Screens` entry is judged against its archetype in `app-surfaces-spec.md`. Fix the layout, rerun the viewport e2e test, and read one new screenshot of that screen only.
+   A failed answer is an IMPORTANT finding against the composition REQ. A screen with no `## Screens` entry is judged against its archetype in [app-surfaces-spec.md](../kitted-project-resources/specs/app-surfaces-spec.md). Fix the layout, rerun the viewport e2e test, and read one new screenshot of that screen only.
 5. If `break-ui` is installed, run it on each screen the layout check read. If `/impeccable critique` is installed, run it on the same screens. Treat their findings like step 1 findings: fix CRITICAL and IMPORTANT ones, and record each rejected finding with its reason under `## Decisions`.
 6. A step that does not match the spec is a finding: fix it with a test that reproduces it, rerun the failed tests, and capture that scenario again. Recapture only that scenario, never the whole walk. If a scenario cannot be captured after 3 attempts, record it as an open finding and move on.
 7. If you started the app, stop it when you finish.

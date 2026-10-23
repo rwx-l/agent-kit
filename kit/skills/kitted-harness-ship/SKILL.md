@@ -10,7 +10,7 @@ source:
 
 Record what the next engineer needs, then ship the branch in one push. Wrap-up goes first so it lands in the same commit set the reviewers see, and the pipeline runs once.
 
-Read `../_platform/detect.md` to detect whether this repo uses GitHub or GitLab. Use the matching CLI (`gh` or `glab`) and terminology (PR or MR) throughout.
+Read [platform detection](../kitted-project-resources/references/platform.md) to detect whether this repo uses GitHub or GitLab. Use the matching CLI (`gh` or `glab`) and terminology (PR or MR) throughout.
 
 ## 0. Read the review
 

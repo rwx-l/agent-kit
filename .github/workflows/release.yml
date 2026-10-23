@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install PyYAML==6.0.3
+      - run: python -m pip install -r requirements-dev.txt
       - run: python -m unittest discover -s tests -v
       # test_resolve.py currently depends on absent stack-go/stack-java packs.
       # See README.md for the known upstream limitation.
@@ -37,7 +37,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: agent-kit-release
-          path: dist/
+          path: |
+            dist/agent-kit-*.zip
+            dist/SHA256SUMS
           if-no-files-found: error
 
   release:
@@ -56,4 +58,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" dist/* --verify-tag --generate-notes
+        run: gh release create "$RELEASE_TAG" dist/agent-kit-*.zip dist/SHA256SUMS --verify-tag --generate-notes

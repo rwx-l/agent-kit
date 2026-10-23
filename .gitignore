@@ -1,3 +1,10 @@
 dist/
 __pycache__/
 *.pyc
+
+.venv/
+# Generated only when running APM directly in the producer directory.
+kit/build/
+kit/.claude-plugin/
+kit/apm.lock.yaml
+kit/apm_modules/

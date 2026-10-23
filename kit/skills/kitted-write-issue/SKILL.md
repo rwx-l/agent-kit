@@ -8,7 +8,7 @@ source:
 
 # Write Issue
 
-Read `../_platform/detect.md` to detect whether this repo uses GitHub or GitLab. Use the matching CLI (`gh` or `glab`) and terminology throughout.
+Read [platform detection](../kitted-project-resources/references/platform.md) to detect whether this repo uses GitHub or GitLab. Use the matching CLI (`gh` or `glab`) and terminology throughout.
 
 ## Overview
 

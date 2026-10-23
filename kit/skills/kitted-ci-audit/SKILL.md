@@ -10,7 +10,7 @@ source:
 
 Audit and improve CI pipelines against quality gate best practices. Works with both GitHub Actions and GitLab CI.
 
-**Platform detection:** Read `../_platform/detect.md` to detect GitHub or GitLab. Adapt CI config paths, scanning templates, and pipeline terminology to the platform.
+**Platform detection:** Read [platform detection](../kitted-project-resources/references/platform.md) to detect GitHub or GitLab. Adapt CI config paths, scanning templates, and pipeline terminology to the platform.
 
 | Aspect        | GitHub Actions            | GitLab CI                                      |
 | ------------- | ------------------------- | ---------------------------------------------- |

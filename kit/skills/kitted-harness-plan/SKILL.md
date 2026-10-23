@@ -77,7 +77,7 @@ If the request is vague ("make it faster"), turn it into a testable target ("p95
 
 **Load targets.** A latency, throughput, or concurrent-user target needs a load test. Plan one only if the repo already has a load-test suite. If it does not, do not build one: record the target as an untested assumption, and in supervised mode raise it at the spec gate. Correctness under concurrency, such as two parallel bookings for one slot, is not a load target: it always gets a parallel-request test in the normal suite.
 
-**Storyboard trigger.** If the feature has a UI and the user moves through more than one screen archetype (see `app-surfaces-spec.md` §"Choosing an archetype") to complete it, or the path branches on an error, empty, or permission state that isn't obvious from a single screen, draw the flow before writing the spec. Skip this for a single-screen change, a backend-only change, or a change that only edits an existing screen without adding a path through it.
+**Storyboard trigger.** If the feature has a UI and the user moves through more than one screen archetype (see [app-surfaces-spec.md](../kitted-project-resources/specs/app-surfaces-spec.md) §"Choosing an archetype") to complete it, or the path branches on an error, empty, or permission state that isn't obvious from a single screen, draw the flow before writing the spec. Skip this for a single-screen change, a backend-only change, or a change that only edits an existing screen without adding a path through it.
 
 - One box per archetype instance the user sees (not per component); one arrow per decision or system event that moves them forward (not per click, not per field). Name each box's archetype by section (`§2 Settings`, `§4 Auth`, …).
 - Draw the happy path first (the straight line of boxes with no branching) — that part has no open decision, so just show it, don't ask about it.
@@ -94,7 +94,7 @@ If the request is vague ("make it faster"), turn it into a testable target ("p95
 
 Tests prove that the information is on the screen. They do not prove that the screen makes the user's job easy. A long stack of mostly empty cards and a three-column workspace both pass "shows every target and version". This step makes the difference a requirement.
 
-1. Name the screen's archetype from `app-surfaces-spec.md` §"Choosing an archetype", and read that section's composition.
+1. Name the screen's archetype from [app-surfaces-spec.md](../kitted-project-resources/specs/app-surfaces-spec.md) §"Choosing an archetype", and read that section's composition.
 2. Write the spatial thesis, one line each:
    - **Task:** the comparison or decision the user makes on this screen ("pick a source, then compare its targets and versions").
    - **Together:** what must be visible at the same time to do the task without scrolling or navigating away.
