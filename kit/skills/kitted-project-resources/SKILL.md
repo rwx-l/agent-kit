@@ -20,6 +20,10 @@ Read the relevant document when planning or implementing that surface:
 
 Follow the consuming project's adopted standards when they differ. Refer to [platform detection](references/platform.md) for GitHub and GitLab CLI differences.
 
+## Container images
+
+Use [Docker Hardened Images by default](references/container-images.md) for application, build, CI, development, and test-service images. Follow the guide for variant selection, digest pinning, registry authentication, and documented compatibility exceptions.
+
 ## Optional project templates
 
 Only when the user requests project initialization, run the helper from this installed skill:

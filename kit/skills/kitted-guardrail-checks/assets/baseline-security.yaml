@@ -40,16 +40,34 @@
   verify: Request any page and expect all four headers in the response.
 
 - id: SEC-005
-  title: Containers run as non-root on minimal images
+  title: Containers default to Docker Hardened Images and non-root runtimes
   severity: MUST
-  why: After a compromise, a root process or a large image gives the attacker more access and more tools.
-  phases: [review]
-  paths: ["**/Dockerfile*", "Dockerfile*", "**/Containerfile*"]
+  why: Hardened, minimal images reduce the runtime attack surface; digest pins make the selected base reproducible.
+  phases: [plan, review]
+  paths:
+    - "**/Dockerfile*"
+    - "Dockerfile*"
+    - "**/Containerfile*"
+    - "Containerfile*"
+    - "**/*compose*.yml"
+    - "**/*compose*.yaml"
+    - "*compose*.yml"
+    - "*compose*.yaml"
+    - ".github/workflows/*"
+    - ".gitlab-ci.yml"
+    - ".devcontainer/*"
+    - "**/.devcontainer/*"
   applies_when:
-    - adding or changing a container image
+    - adding or changing an application, build, CI, development, or test-service container image
   rule: |
-    Run as a non-root user. Use distroless or minimal base images with multi-stage builds.
-    Install nothing the runtime does not need.
+    Default to Docker Hardened Images from dhi.io or an organization mirror of those images.
+    Pin verified tags and digests. Use dev/SDK variants for shell-based build and CI work,
+    and a matching minimal runtime variant with a non-root user for the final application.
+    Install nothing the runtime does not need; do not assume a runtime shell exists.
+    Configure registry authentication before image pulls, including runner-level credentials
+    for CI job/service images. If no suitable DHI exists, document the compatibility constraint
+    and the maintained, pinned alternative. Missing credentials do not justify silent fallback.
+  verify: Inspect resolved image references and any documented exceptions; build and smoke-test startup, effective user, health checks, and file permissions.
 
 - id: SEC-006
   title: Services shut down gracefully on SIGTERM

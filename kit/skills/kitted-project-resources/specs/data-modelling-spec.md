@@ -667,12 +667,12 @@ db-check: ## Fail if models and migrations differ
 ```
 
 Compose — migrations run as their own service before the app, mirroring
-production (§2.5):
+production (§2.5). Set `DHI_POSTGRES_IMAGE` to a verified, digest-pinned `dhi.io/postgres` image compatible with PostgreSQL 18 (or a documented exception). Authenticate before Compose and test runs. Use the same value in both. Check the chosen image's initialization variables, volume path, `pg_isready` availability, and non-root volume permissions; adapt the service definition to its documented layout. See the [container image policy](../references/container-images.md):
 
 ```yaml
 services:
   postgres:
-    image: postgres:18
+    image: ${DHI_POSTGRES_IMAGE:?Set a verified digest-pinned DHI PostgreSQL image}
     environment:
       POSTGRES_DB: app
       POSTGRES_USER: app
@@ -682,7 +682,7 @@ services:
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      test: ["CMD", "pg_isready", "-U", "app", "-d", "app"]
       interval: 2s
       retries: 15
   migrate:
@@ -709,8 +709,8 @@ Containerfile runner stage (python-backend-spec.md §17) — ship migrations wit
 the image so the migration job uses the exact same build:
 
 ```dockerfile
-COPY --chown=nonroot:nonroot alembic.ini ./
-COPY --chown=nonroot:nonroot migrations/ ./migrations/
+COPY --chown=65532:65532 alembic.ini ./
+COPY --chown=65532:65532 migrations/ ./migrations/
 ```
 
 ### 3.8 Integration tests against PostgreSQL
@@ -721,6 +721,7 @@ don't interfere and need no cleanup.
 
 ```python
 # tests/integration/conftest.py
+import os
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
@@ -738,7 +739,7 @@ from app.main import create_app
 
 @pytest.fixture(scope="session")
 def database_url(monkeypatch_session: pytest.MonkeyPatch) -> Iterator[str]:
-    with PostgresContainer("postgres:18", driver="asyncpg") as pg:
+    with PostgresContainer(os.environ["DHI_POSTGRES_IMAGE"], driver="asyncpg") as pg:
         url = pg.get_connection_url()
         monkeypatch_session.setenv("DATABASE_URL", url)
         get_settings.cache_clear()

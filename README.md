@@ -55,6 +55,10 @@ For Claude-only projects, substitute `.claude/skills/`. Use `--project /path/to/
 
 Copied templates belong to the consuming project. APM updates the bundled template sources but does not overwrite your project files. Some guardrail scripts need PyYAML in the Python interpreter used to run them: `python3 -m pip install PyYAML==6.0.3`.
 
+## Container image defaults
+
+The kit defaults to **Docker Hardened Images (DHI)** for application, build, CI, development, and test-service containers. Use matching dev/runtime variants, verified digest pins, and pre-pull registry authentication. Compatibility exceptions must be documented. See the [container image policy](kit/skills/kitted-project-resources/references/container-images.md); the specs, starter agent instructions, CI guidance, and `SEC-005` guardrail apply this default.
+
 ## Updates
 
 For a deliberately pinned Git dependency, change the tag in the consuming project's `apm.yml` to the next published release, then run:

@@ -1,5 +1,8 @@
 # Release and Branching Practices
 
+**Image default:** Set `DHI_NODE_DEV_IMAGE` to a verified, digest-pinned `dhi.io/node:<compatible-dev-tag>@sha256:<digest>` (or your DHI mirror), matched to the project's language version. Follow the [container image policy](../../kitted-project-resources/references/container-images.md). These shell-based jobs require dev/SDK variants and runner-level pull authentication; a `before_script` login cannot authenticate the job image's initial pull. Provision the tools used below in a DHI-dev-based CI image when the selected variant does not include them.
+
+
 Semantic release configuration and trunk-based development patterns.
 
 ---
@@ -68,7 +71,7 @@ Requires a token CI variable: `GITHUB_TOKEN` (GitHub, automatic in Actions) or `
 ```yaml
 release:
   stage: release
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/node:22-alpine
+  image: $DHI_NODE_DEV_IMAGE
   before_script:
     - corepack enable
     - pnpm install --frozen-lockfile
@@ -100,7 +103,7 @@ Libraries publish to package registries instead of deploying containers.
 ```yaml
 release:
   stage: release
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/node:22-alpine
+  image: $DHI_NODE_DEV_IMAGE
   before_script:
     - corepack enable
     - pnpm install --frozen-lockfile
@@ -117,7 +120,7 @@ Semantic-release handles npm publish via `@semantic-release/npm`.
 ```yaml
 release:
   stage: release
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/node:22-alpine
+  image: $DHI_NODE_DEV_IMAGE
   before_script:
     - corepack enable
     - pnpm install --frozen-lockfile

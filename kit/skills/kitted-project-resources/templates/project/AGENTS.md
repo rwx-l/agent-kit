@@ -44,6 +44,10 @@ adopted, follow the project's existing UI standards.
 8. Commit with conventional commit messages (`feat: ...`, `fix: ...`, `test: ...`). Never push to `{{DEFAULT_BRANCH}}`.
 9. Record a decision that is hard to reverse as an ADR in [docs/adr/](docs/adr/).
 
+## Container images
+
+Default to Docker Hardened Images (`dhi.io`, or an organization mirror) for application images, build stages, containerized CI jobs, Dev Containers, and test services. Use matching dev/build and minimal runtime variants, pin verified tags and digests, and run the application as non-root. Read `references/container-images.md` in the installed `kitted-project-resources` skill for registry authentication and migration details. Document a compatibility exception when no suitable DHI exists; do not silently fall back because credentials are missing.
+
 ## Tests
 
 The regression suite is every layer below. Add a layer when the project gains one (contract, visual, accessibility): say where it lives, the command, and the rule, and add the command to `## Verify before you finish`.

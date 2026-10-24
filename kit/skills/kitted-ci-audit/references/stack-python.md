@@ -1,5 +1,8 @@
 # Python CI Quality Gates
 
+**Image default:** Set `DHI_PYTHON_DEV_IMAGE` to a verified, digest-pinned `dhi.io/python:<compatible-dev-tag>@sha256:<digest>` (or your DHI mirror), matched to the project's language version. Follow the [container image policy](../../kitted-project-resources/references/container-images.md). These shell-based jobs require dev/SDK variants and runner-level pull authentication; a `before_script` login cannot authenticate the job image's initial pull. Provision the tools used below in a DHI-dev-based CI image when the selected variant does not include them.
+
+
 Applies to: FastAPI, Python lib
 
 **Package manager:** uv
@@ -24,7 +27,7 @@ Applies to: FastAPI, Python lib
 ```yaml
 test:
   stage: test
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/python:3.14-slim
+  image: $DHI_PYTHON_DEV_IMAGE
   needs: []
   before_script:
     - pip install uv
@@ -52,6 +55,8 @@ test:
 
 ## Integration Job Pattern
 
+Set `DIND_IMAGE` to a verified, digest-pinned DHI DinD variant if available, or document the maintained vendor image as a tooling exception. Provision Docker CLI and Compose in the job image and configure the runner's DinD/TLS settings. For Playwright, choose a compatible Debian-based dev image and verify browser/system-library support.
+
 Separate from the `test` job above: brings up real services (Compose, migrated DB)
 and runs tests against them instead of mocks/fixtures. Slow, so it does not run
 on every MR — only on push to `main` (or a release tag), after the fast gate has
@@ -60,9 +65,10 @@ already passed.
 ```yaml
 integration:
   stage: integration
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/python:3.14-slim
+  image: $DHI_PYTHON_DEV_IMAGE
   services:
-    - docker:dind
+    - name: $DIND_IMAGE
+      alias: docker
   before_script:
     - pip install uv
     - uv sync --frozen

@@ -720,6 +720,8 @@ job_duration.record(duration_ms, {"job.status": "success"})
 
 ### Compose with OTel backend (podman compose)
 
+The all-in-one ClickStack vendor appliance below is a compatibility exception for this local observability setup. Prefer a suitable DHI when the catalog offers an equivalent; otherwise record the vendor dependency and pin its digest under the [container image policy](../references/container-images.md).
+
 ```yaml
 services:
   app:
@@ -731,7 +733,7 @@ services:
       - clickstack
 
   clickstack:
-    image: clickhouse/clickstack-local:<CLICKSTACK_TAG>
+    image: clickhouse/clickstack-local:<CLICKSTACK_TAG>@sha256:<CLICKSTACK_DIGEST>
     ports:
       - "8080:8080" # Grafana UI
       - "4317:4317" # OTLP gRPC
@@ -1394,36 +1396,30 @@ Each test gets a fresh repository via fixture — no test interference.
 
 _Source: template-python, template-fastapi_
 
-Build with Podman (`podman build -t myapp:latest .`); the `Containerfile` below uses standard Dockerfile syntax, which Podman consumes directly.
+Default to [Docker Hardened Images](../references/container-images.md). Build with Docker or Podman; this `Containerfile` uses standard Dockerfile syntax. Authenticate to `dhi.io` before pulling. Replace the placeholders with verified tags/digests for matching Python versions and OS families; use the project's Python version (3.14 here) when available, or document a compatibility exception.
 
 ```dockerfile
-FROM cgr.dev/chainguard/wolfi-base@<WOLFI_DIGEST> AS base
-ENV PYTHON_PACKAGE=python-3.14
-ENV CI=true
-
-RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
-    --mount=type=cache,target=/var/lib/apk,sharing=locked \
-    apk add $PYTHON_PACKAGE \
-    && mkdir /app && chown nonroot:nonroot /app
-
-COPY --from=ghcr.io/astral-sh/uv:<UV_VERSION> /uv /usr/local/bin/uv
+FROM dhi.io/python:<PYTHON_DEV_TAG>@sha256:<PYTHON_DEV_DIGEST> AS deps
+USER root
 WORKDIR /app
-USER nonroot
+ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
+RUN python -m pip install --no-cache-dir "uv==<UV_VERSION>"
+COPY pyproject.toml uv.lock README.md ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project
 
-FROM base AS deps
-COPY --chown=nonroot:nonroot pyproject.toml uv.lock* README.md ./
-RUN --mount=type=cache,target=/home/nonroot/.cache/uv,uid=65532,gid=65532 \
-    uv sync --frozen --no-dev
-
-FROM base AS runner
-COPY --from=deps --chown=nonroot:nonroot /app/.venv /app/.venv
-COPY --chown=nonroot:nonroot src/ ./src/
-
+FROM dhi.io/python:<PYTHON_RUNTIME_TAG>@sha256:<PYTHON_RUNTIME_DIGEST> AS runner
+WORKDIR /app
+COPY --from=deps --chown=65532:65532 /app/.venv /app/.venv
+COPY --chown=65532:65532 src/ ./src/
+USER 65532:65532
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONPATH=/app/src
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 ARG SERVICE_VERSION
 ENV SERVICE_VERSION=${SERVICE_VERSION}
+# Clear inherited entrypoints so the explicit commands below run directly.
+ENTRYPOINT []
 ```
 
 **For batch jobs:**
@@ -1436,16 +1432,16 @@ CMD ["python", "-m", "app.main"]
 
 ```dockerfile
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
 Key decisions:
 
-- Wolfi base (minimal, Chainguard) — not Alpine, not Debian
-- Three stages: base (OS + Python + uv), deps (install only), runner (app code)
-- uv cache mounted to speed up rebuilds
-- `nonroot` user throughout
-- `uv sync --frozen --no-dev` for deterministic production installs
+- DHI dev stage installs dependencies; the final DHI runtime contains no uv, compiler, or build-stage package manager.
+- The virtual environment uses the image's Python (`UV_PYTHON_DOWNLOADS=never`). Match builder/runtime interpreter paths and shared libraries before copying it.
+- `uv sync --frozen --no-dev --no-install-project` installs locked dependencies. This `src/` example loads application code through `PYTHONPATH`; packages requiring installation or generated entry points must build/install their wheel in the builder.
+- Numeric UID/GID 65532 avoids depending on a named account; copied files have matching ownership. Provide explicitly writable directories only when the application needs them.
+- Runtime commands are exec-form and require no shell. Smoke-test imports, startup, health checks, and file permissions with the chosen image pair.
 
 ---
 
@@ -1591,12 +1587,16 @@ covers every installation path or automatically refreshes locked versions.
 
 _Source: template-python, template-fastapi_
 
+Use a compatible Debian-based DHI **dev** variant and authenticate before the editor pulls it. The common-utils feature provisions `vscode`; do not assume the base image already has that user. Verify feature installation and editor startup against the selected tag. If features are incompatible, build a DHI-dev-based development image or document an exception under the [container image policy](../references/container-images.md).
+
 ```jsonc
 // .devcontainer/devcontainer.json
 {
   "name": "myproject",
-  "image": "mcr.microsoft.com/devcontainers/python:<PYTHON_IMAGE_TAG>",
+  "image": "dhi.io/python:<PYTHON_DEV_TAG>@sha256:<PYTHON_DEV_DIGEST>",
+  "remoteUser": "vscode",
   "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": { "username": "vscode" },
     "ghcr.io/devcontainers-contrib/features/podman-in-docker:<FEATURE_VERSION>": {},
     "ghcr.io/va-h/devcontainers-features/uv:<FEATURE_VERSION>": {},
   },

@@ -2,32 +2,34 @@
 
 This reference covers security checks for Dockerfiles, docker-compose.yml, and Kubernetes manifests.
 
+**Image default:** Use Docker Hardened Images from `dhi.io` (or a mirror), with verified version tags and digests. Use dev/SDK variants for builds and shell-based CI, and matching non-root runtime variants for applications. Read the [container image policy](../../../kitted-project-resources/references/container-images.md) for authentication and compatibility exceptions. Replace the image placeholders below with catalog-verified values before building. A non-DHI image without a documented exception is a kit-policy finding, not by itself proof of an exploitable vulnerability.
+
 ---
 
 ## Dockerfile Checks
 
-### 1. Running as Root (No USER Directive)
+### 1. Running as Root (Effective Runtime User)
 
-**What to look for:** Dockerfile without a `USER` directive, or `USER root` without switching to a non-root user before the final CMD/ENTRYPOINT.
+**What to look for:** An effective runtime UID of 0, including an inherited root default or a final `USER root`/`USER 0`. Inspect the base image configuration: omission of `USER` alone is not a finding when the image inherits a non-root user.
 
 **Why it matters:** Containers running as root have the same UID as the host root user. If an attacker escapes the container, they have root access to the host. Even within the container, root can modify system files, install packages, and access sensitive data.
 
 **Severity:** High
 
 **Detection pattern:**
-- No `USER` directive at all in the Dockerfile
+- No `USER` directive and a root/empty inherited `Config.User`
 - `USER root` as the last USER directive before CMD/ENTRYPOINT
 - `USER 0` (UID 0 = root)
 
 **How to fix:**
 ```dockerfile
-# Create a non-root user
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
-
-# Switch to non-root user
-USER appuser
-
-CMD ["node", "server.js"]
+# Use the selected DHI runtime; no shell or user-creation tools required.
+FROM dhi.io/node:<NODE_RUNTIME_TAG>@sha256:<NODE_RUNTIME_DIGEST>
+WORKDIR /app
+COPY --chown=65532:65532 . .
+USER 65532:65532
+ENTRYPOINT ["node"]
+CMD ["server.js"]
 ```
 
 ---
@@ -47,11 +49,8 @@ CMD ["node", "server.js"]
 
 **How to fix:**
 ```dockerfile
-# Pin to specific version
-FROM node:18.19.0-alpine3.19
-
-# Or pin to digest for maximum reproducibility
-FROM node@sha256:abc123...
+# Pin a catalog-verified DHI version and digest.
+FROM dhi.io/node:<NODE_RUNTIME_TAG>@sha256:<NODE_RUNTIME_DIGEST>
 ```
 
 ---
@@ -105,15 +104,21 @@ secrets.*
 **How to fix:**
 ```dockerfile
 # Use multi-stage builds to separate build and runtime dependencies
-FROM node:18-alpine AS builder
-RUN apk add --no-cache python3 make g++
-COPY . .
-RUN npm ci --only=production
+FROM dhi.io/node:<NODE_DEV_TAG>@sha256:<NODE_DEV_DIGEST> AS builder
+USER root
+WORKDIR /app
+# If native compilation is needed, install its tools in this dev stage only,
+# using the package manager for the selected OS family.
+COPY package*.json ./
+RUN npm ci --omit=dev
 
-FROM node:18-alpine
-COPY --from=builder /app/node_modules ./node_modules
-COPY . .
-CMD ["node", "server.js"]
+FROM dhi.io/node:<NODE_RUNTIME_TAG>@sha256:<NODE_RUNTIME_DIGEST>
+WORKDIR /app
+COPY --from=builder --chown=65532:65532 /app/node_modules ./node_modules
+COPY --chown=65532:65532 . .
+USER 65532:65532
+ENTRYPOINT ["node"]
+CMD ["server.js"]
 ```
 
 ---

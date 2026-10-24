@@ -1086,10 +1086,14 @@ plugins:
 
 ### DevContainer
 
+Default to a compatible Debian-based DHI Node **dev** variant, with a verified tag and digest for the project's Node version. Authenticate to `dhi.io` before the editor pulls it. Follow the [container image policy](../references/container-images.md); verify feature installation and editor startup. The common-utils feature creates `vscode`. Use a minimal matching DHI runtime for production builds, not this development image.
+
 ```jsonc
 {
-  "image": "mcr.microsoft.com/devcontainers/typescript-node:24-bookworm",
+  "image": "dhi.io/node:<NODE_DEV_TAG>@sha256:<NODE_DEV_DIGEST>",
+  "remoteUser": "vscode",
   "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": { "username": "vscode" },
     "ghcr.io/bdsoha/devcontainers/custom-root-ca:1": {
       "name": "Cloudflare_CA",
       "source": "https://...",

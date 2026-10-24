@@ -18,6 +18,8 @@ Audit and improve CI pipelines against quality gate best practices. Works with b
 | CI unit       | workflow → jobs           | pipeline → stages → jobs                       |
 | PR/MR trigger | `on: pull_request`        | `$CI_PIPELINE_SOURCE == "merge_request_event"` |
 
+**Container images:** Default to [Docker Hardened Images](../kitted-project-resources/references/container-images.md) for job images, build stages, and services. Use dev variants for shell-based jobs, resolve image variables to verified digest-pinned references, and configure pull credentials before the runner starts the job. Record compatibility exceptions for specialized tooling.
+
 ## References
 
 - `references/stack-node.md` — Node/TypeScript quality gate commands and CI job patterns (NestJS, Next.js, TanStack, Node lib)

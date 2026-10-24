@@ -1,5 +1,8 @@
 # Go CI Quality Gates
 
+**Image default:** Set `DHI_GO_DEV_IMAGE` to a verified, digest-pinned `dhi.io/golang:<compatible-dev-tag>@sha256:<digest>` (or your DHI mirror), matched to the project's language version. Follow the [container image policy](../../kitted-project-resources/references/container-images.md). These shell-based jobs require dev/SDK variants and runner-level pull authentication; a `before_script` login cannot authenticate the job image's initial pull. Provision the tools used below in a DHI-dev-based CI image when the selected variant does not include them.
+
+
 Applies to: Go web services, Go libraries
 
 ---
@@ -22,10 +25,12 @@ Applies to: Go web services, Go libraries
 
 ### Lint
 
+Set `GO_LINT_IMAGE` to a digest-pinned CI image built from the selected DHI Go dev variant with the project-pinned golangci-lint installed. A vendor linter image needs a documented compatibility exception.
+
 ```yaml
 lint:go:
   stage: lint
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/golangci/golangci-lint:v2.13.1
+  image: $GO_LINT_IMAGE
   needs: []
   script:
     - golangci-lint run
@@ -41,7 +46,7 @@ lint:go:
 ```yaml
 test:
   stage: test
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/golang:1.24
+  image: $DHI_GO_DEV_IMAGE
   needs: []
   script:
     - go test -v -race -cover -short -coverprofile=coverage.out ./...
@@ -66,7 +71,7 @@ test:
 ```yaml
 govulncheck:
   stage: test
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/golang:1.24
+  image: $DHI_GO_DEV_IMAGE
   needs: []
   script:
     - go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
@@ -83,7 +88,7 @@ govulncheck:
 ```yaml
 go:build:
   stage: build
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/golang:1.24
+  image: $DHI_GO_DEV_IMAGE
   needs: []
   script:
     - go build ./...
