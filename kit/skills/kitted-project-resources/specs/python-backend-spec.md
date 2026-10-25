@@ -138,18 +138,25 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
+# extend-select adds to Ruff's defaults.
 extend-select = [
     "I", "UP", "B", "SIM", "C4", "RET", "PIE", "PTH", "DTZ", "G",
-    "A", "ARG", "T20", "ERA", "BLE", "S", "PGH", "RUF", "TRY", "FIX",
+    "A", "ARG", "BLE", "S", "PGH", "RUF", "TRY", "T20",
     "PLC0415", "C901",
 ]
 ignore = ["E501"]  # line length handled by formatter
 
 [tool.ruff.lint.isort]
 known-first-party = ["mypackage"]
+
+[tool.ruff.lint.per-file-ignores]
+"server/tests/**" = ["S101", "ARG", "PLR2004"]
 ```
 
-**For projects with generated code** (e.g. OpenAPI codegen), add per-file ignores:
+Disable `T20` for CLI tools and scripts by adding per-file ignores for their actual paths; printing is expected there. Keep `T20` enabled for service and library code.
+Match the test ignore path to the project layout (`server/tests/**` here, or `tests/**` for a standalone backend).
+
+**For projects with generated code** (e.g. OpenAPI codegen), merge the following entry into the existing per-file-ignores table and add the formatter exclusion:
 
 ```toml
 [tool.ruff.lint.per-file-ignores]
