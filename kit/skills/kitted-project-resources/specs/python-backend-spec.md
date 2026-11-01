@@ -1,7 +1,15 @@
 # Python Project Spec
 
 Consolidated reference for Python project patterns. Organized by concern, not by
-project type. Each section is self-contained — cherry-pick what you need.
+project type. Copy this specification wholesale when adopting it into a project;
+keep conditional sections available as the project grows. Apply sections 1–6 as
+the shared baseline, with the app/library and capability-specific additions that
+apply. Record intentional deviations instead of silently omitting requirements.
+
+The complete Ruff configuration in section 2 is part of that baseline. Adapt
+package names, paths, and the Python target version to the project, and enforce
+`uv run ruff check .` and `uv run ruff format --check .` in local verification
+and CI. A copied specification alone does not enforce its configuration.
 
 **Sources:** template-python (async job), template-fastapi (web API),
 template-python-lib (distributable library).
@@ -31,6 +39,223 @@ routine upgrades do not require a spec edit.
 - Replace placeholders with tested project pins; use image digests for reproducibility.
 - Align tooling with the minimum supported Python version and app runtimes across
   development, CI, and deployment. Test libraries on their supported versions.
+
+---
+
+## Secure and defensive coding requirements
+
+These requirements are mandatory for new and changed code. Apply controls to the
+capabilities and trust boundaries the change actually touches; a library must
+expose the needed limits and cancellation hooks rather than invent an HTTP/auth
+layer. Keep this section in the full adopted spec. Examples below need the
+project's validation, authorization, and resource limits before production use.
+Document exceptions with the affected requirement, rationale, compensating
+control, owner, and review/expiry date.
+
+### Trust boundaries and invariants
+
+- Identify the caller, data sensitivity, protected operation, and failure behavior
+  before implementing a boundary. Distinguish untrusted requests, messages, files,
+  and external responses from already validated internal values. Stored data can
+  cross a trust boundary too; revalidate where its producer or integrity is not
+  trusted, rather than reparsing every internal value on every call.
+- Limit bytes and structural complexity before expensive parsing; then validate
+  types, lengths, ranges, finite numbers, enums, and allowed fields. Reject
+  ambiguous encodings and duplicate security-sensitive parameters. Define any
+  normalization or coercion explicitly and authorize the same canonical value
+  that will be used. Reject unknown write fields; allow additive external response
+  fields only when the consumed fields are validated and extras cannot affect behavior.
+- Pass validated, typed values internally. Use explicit update and response field
+  allowlists; never bind arbitrary input to persistence models. Keep domain
+  invariants at state changes, with database constraints and atomic transactions
+  where concurrency matters. Recheck mutable permissions/state in the transaction
+  or enforce them in the write predicate to avoid check-then-use races.
+- Validate configuration at startup, including positive limits and relationships
+  between settings. Missing security-critical configuration must stop startup;
+  development defaults and fake identities must be refused in production.
+
+### Authorization, sessions, and browser boundaries
+
+- Deny access by default through shared guards/dependencies, with explicitly public
+  entry points. Authorize each protected operation against the authenticated
+  identity, tenant, object, action, and privileged fields, including jobs and bulk
+  operations. Enforce this in the server/data-access layer reached by every entry
+  point; UI checks, opaque IDs, layouts, and redirects are insufficient.
+- Fail closed when authentication or policy dependencies fail; return a safe
+  unavailable response rather than permitting access. Use least-privilege service
+  identities and database credentials. Keep failed login/account-recovery responses
+  generic so they do not reveal account existence.
+- Use maintained authentication libraries. For signed tokens, validate signatures,
+  permitted algorithms, issuer, audience, expiry, and applicable replay protections.
+  Prefer OIDC for login; OAuth access tokens alone are not proof of identity. Use
+  library-supported state/nonce validation and PKCE for authorization-code flows. Verify
+  webhook signatures over the protocol's exact bytes before acting, with bounded
+  timestamp tolerance and atomic replay/deduplication checks.
+- Rotate session identifiers on login/privilege changes, enforce expiry and
+  server-side revocation on logout, and state the concurrent-session policy.
+  Use `Secure` in HTTPS deployments, `HttpOnly`, and appropriate `SameSite`
+  cookies; keep session credentials out of browser storage. Protect cookie-based
+  mutations with framework CSRF protection or verified tokens and trusted-origin
+  checks, including pre-login flows. GET/HEAD must not perform ordinary business
+  mutations; authentication callbacks must validate their protocol's single-use state.
+- Configure CORS only when needed, with explicit trusted origins for credentials;
+  CORS is not authorization or CSRF protection. Trust forwarded host/protocol/IP
+  headers only from configured proxies. Use configured canonical origins for
+  security-sensitive URLs. Set appropriate CSP, anti-framing, MIME-sniffing, and
+  HTTPS transport headers, including on error responses.
+
+### Injection, data exposure, and external access
+
+- Parameterize database values and allowlist dynamic identifiers/sort fields.
+  Never interpolate untrusted input into SQL, shell commands, templates, or code.
+  Invoke fixed executables without a shell, validate arguments, and use an option
+  terminator where supported; argument arrays alone do not prevent option injection.
+  Do not evaluate or deserialize executable untrusted input.
+- Constrain untrusted file paths to allowed roots. Resolve traversal and symlinks,
+  and use safe open/creation primitives to prevent races; a string-prefix check or
+  check followed by an ordinary open is insufficient. Use restrictive permissions.
+  Bound uploads and archives by bytes, expanded size, nesting, and entry count;
+  reject unsafe archive paths/links and keep uploads outside executable/public roots.
+- For user-influenced outbound requests, allowlist schemes, destinations, and
+  ports. Check all resolved addresses, including IPv6, against allowed networks;
+  block private, loopback, link-local, and metadata access unless the integration
+  explicitly needs it. Ensure the connection uses the vetted destination to avoid
+  DNS rebinding; recheck each redirect or disable redirects. Do not forward
+  credentials across origins. Enforce egress limits and retain TLS verification.
+- Keep credentials and sensitive data out of source, URLs, logs, telemetry, and
+  public errors. Prefer allowlisted structured log fields; redact before export,
+  including nested fields and exception text. Do not log whole request/response
+  objects. Use safe public error codes/messages and a server-generated correlation
+  ID; protected logs must still exclude secrets. Where a protocol requires a
+  short-lived code in a URL, scrub it from access logs and referrers.
+- Use maintained cryptographic libraries and secure random tokens; use library
+  constant-time comparison for secrets after validating type/length. Use a password
+  hashing library if passwords are stored, with rotation/revocation plans for keys
+  and credentials. Escape output for its destination; sanitize intentionally
+  supported rich HTML and validate URL schemes separately from HTML escaping.
+
+### Bounded work and explicit failure handling
+
+- Choose finite, documented per-operation limits for bytes, pages, batches,
+  queues, concurrency, and expensive work; enforce them before allocation or side
+  effects. Bound decompression and parsing complexity too. Rate-limit sensitive
+  operations using a trusted identity/source and shared enforcement when deployed
+  across replicas; avoid regex patterns with unbounded backtracking on untrusted input.
+- Set I/O and total operation deadlines, covering retries and body consumption.
+  Long-lived streams/workers need bounded messages, idle waits, and shutdown grace
+  periods rather than an arbitrary lifetime cap. Propagate deadlines and cancellation;
+  a timeout or cancelled await does not prove a thread, subprocess, or remote write
+  stopped. Clean up resources and reconcile uncertain outcomes before retrying.
+- Retry only documented transient failures with bounded attempts, backoff, jitter,
+  and an overall budget. Honor `Retry-After` within that budget. Do not blindly
+  retry validation, permission, or business failures. Retry mutations only with a
+  proven idempotency contract: scope the key to actor/operation, bind it to the
+  payload, and store the result atomically. Reuse a replayable request body.
+- Catch narrow expected errors and translate them at defined boundaries. Broad
+  catches belong at top-level error boundaries that report a safe failure and
+  preserve diagnostics. Never convert broken invariants or dependency failures
+  into empty success. Document partial-failure semantics; use durable queues or
+  an outbox when work must survive the request/process. Close resources in cleanup
+  paths, supervise background work, and bound shutdown/drain time.
+
+### Python requirements
+
+- Use type annotations and strict Mypy. For untrusted data use runtime schemas,
+  strict fields where coercion is unsafe, and `extra="forbid"` for write payloads.
+  Define intentional conversions for textual query/environment values; reject
+  booleans as integers and non-finite floats when the domain requires numbers.
+  Use explicit runtime checks for security and domain invariants; `assert` can
+  disappear under optimization and cannot enforce production correctness.
+- Avoid `eval`, `exec`, untrusted `pickle`, and unsafe YAML loaders. `yaml.safe_load`
+  prevents object construction but still needs input/complexity limits and schema
+  validation. Use `secrets` for security tokens and bound subprocess execution,
+  output collection, and termination/cleanup.
+- Use context managers for files, clients, sessions, and transactions. Prefer
+  `asyncio.TaskGroup` and deadline scopes; bound task creation as well as active
+  operations (a semaphore around millions of created tasks does not bound memory).
+  Move blocking work off the event loop. Propagate `asyncio.CancelledError` after
+  cleanup; cancelling `to_thread` does not stop its underlying thread.
+- Keep the complete Ruff baseline, including security rules (`S`), enabled for
+  production code. Suppress individual findings only with a local explanation;
+  test-only exceptions must not disable application security checks.
+
+### SSO development and testing
+
+For projects with SSO, exercise the production OIDC client/token-validation code
+against a real isolated provider. Use the following layers:
+
+| Environment | Authentication setup | Evidence |
+| --- | --- | --- |
+| Local development | Local Keycloak (default) or Dex | Real login, callback, and logout flows |
+| Unit tests | Inject validated principals/claims through test fixtures | Deterministic business authorization and RBAC tests |
+| Integration tests and CI | Ephemeral Keycloak/Dex with automated provisioning | Real issuance, discovery/JWKS, token verification, and browser redirects |
+| Staging/UAT | Actual provider with an isolated test tenant/app registration | Provider-specific claims, tenant behavior, MFA, and access policies |
+| Production | Actual configured provider | Live authentication; never run destructive test scenarios here |
+
+Keycloak suits users, groups, roles, and session testing; Dex suits smaller OIDC
+fixtures. A maintained `oidc-provider` harness can generate protocol edge cases;
+HTTP mocks such as WireMock can inject endpoint failures. Mocks complement real
+protocol integration tests and cannot establish that the OIDC flow works.
+
+- Provision realms, clients, exact redirect/logout URI allowlists, and synthetic
+  admin, ordinary, restricted, and disabled users reproducibly. Pin a verified
+  provider image/version/digest, isolate CI instances, wait for discovery readiness,
+  and clean up state after tests. Follow the container-image policy; document a
+  compatibility exception if a suitable hardened provider image is unavailable.
+- Start the local provider with Docker or Podman/Compose. Publish development ports
+  on loopback only; `start-dev` modes and HTTP issuers are local-test exceptions,
+  never production defaults. Generate disposable local/CI credentials; keep them
+  out of source, shared logs, and production configuration.
+- Configure issuer, client ID, redirect URI, and server-side client credentials
+  per environment. The browser and application containers must resolve the same
+  canonical issuer; do not disable issuer/TLS validation to fix container routing.
+  Use Authorization Code + PKCE, state, and OIDC nonce validation through the auth
+  library. Confidential clients keep credentials and sessions on the server;
+  bearer-token APIs independently validate access tokens and required scopes.
+- Separate the OIDC adapter from application authorization through a validated
+  principal (issuer, subject, tenant, roles/scopes). Unit fixtures inject principals
+  only through the test harness. Do not ship `AUTH_BYPASS=true`, fake login routes,
+  or runtime switches that turn off production authentication.
+- Test valid login plus denied consent, mismatched/missing state or nonce, failed
+  PKCE, code replay, expired tokens, wrong issuer/audience, invalid signatures,
+  disallowed algorithms (including `none`), unknown key IDs, malformed claims,
+  and ID-token/access-token confusion. Use a controlled issuer/fault harness for
+  invalid tokens a normal provider will not issue; assert rejection before effects.
+- Where supported/used, test JWKS rotation and bounded refresh on unknown keys,
+  refresh-token rotation/reuse, session expiry, logout and old-session replay,
+  missing roles/scopes, disabled users, and cross-user/tenant access. Exercise IdP
+  outage/timeouts and fail closed. Local session revocation must take immediate
+  effect; document upstream token-revocation propagation and access-token lifetime.
+- Run real redirect/callback flows in browser integration tests and fail CI on auth
+  regressions. Local providers do not reproduce Entra/Okta/Google-specific policies;
+  verify those against the isolated actual-provider tenant before release. Treat
+  unsupported features as explicit coverage gaps, not passing tests.
+
+### Required verification
+
+For each changed boundary, record applicable controls, concrete limits, and the
+commands/tests that prove them. Test both accepted and rejected behavior; select
+cases for the changed capability rather than building unused security machinery:
+
+- Validation: malformed, unknown/duplicate fields, empty, zero, negative,
+  non-finite, boundary-size, and oversized values where applicable.
+- Access: missing/expired/revoked credentials, wrong role/tenant/object, and auth
+  dependency outage; prove rejected requests cause no protected read/write/effect.
+- State/work: concurrent writes, duplicate delivery/replay, idempotency-key payload
+  mismatch, timeout, cancellation, retry exhaustion, partial failure, and cleanup.
+- Exposure: safe errors and no secrets in logs/telemetry/responses; test browser
+  bundles, CSRF, redirects, and cache isolation when those surfaces change.
+
+Use deterministic fake clocks/transports for failure paths and real database or
+framework integration tests for constraints, transactions, and middleware. Avoid
+assertions that only prove a mocked validator or guard was called.
+
+Run Ruff lint/format checks, strict Mypy, and relevant Pytest suites locally and
+in CI. Run secret detection, dependency vulnerability scanning, and SAST in CI, following the project's security thresholds (agent-kit baseline: high/critical
+dependency findings block; new SAST findings above the project threshold block).
+Use maintained dependencies and frozen lockfile installs. Review scanner results
+and narrow, expiring suppressions; missing/failed scans are not a pass. Static
+checks complement the behavioral evidence above.
 
 ---
 
@@ -135,7 +360,7 @@ include = ["/src", "/tests", "/LICENSE", "/README.md", "/pyproject.toml"]
 ```toml
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 # extend-select adds to Ruff's defaults.
@@ -330,6 +555,10 @@ install-dev: ## Install with dev dependencies
 format: ## Format code
 	uv run ruff format .
 
+.PHONY: format-check
+format-check: ## Check formatting (CI gate)
+	uv run ruff format --check .
+
 .PHONY: lint
 lint: ## Lint code
 	uv run ruff check .
@@ -343,7 +572,7 @@ typecheck: ## Type check
 	uv run mypy src/mypackage
 
 .PHONY: check
-check: lint typecheck ## All quality checks
+check: format-check lint typecheck ## All quality checks
 
 ##@ Testing
 
@@ -423,13 +652,6 @@ spec-diff: ## Verify generated models match the spec
 **Additional targets for libraries:**
 
 ```makefile
-.PHONY: format-check
-format-check: ## Check formatting (CI gate)
-	uv run ruff format --check .
-
-.PHONY: check
-check: format-check lint typecheck ## All quality checks (includes format-check)
-
 .PHONY: build
 build: ## Build the package
 	uv run python -m build
@@ -483,10 +705,10 @@ def get_settings() -> Settings:
     api_v1_prefix: str = "/api/v1"
 
     # CORS
-    cors_origins: list[str] = ["*"]
-    cors_allow_credentials: bool = True
-    cors_allow_methods: list[str] = ["*"]
-    cors_allow_headers: list[str] = ["*"]
+    cors_origins: list[str] = []  # opt in with explicit trusted origins
+    cors_allow_credentials: bool = False  # enable only for credentialed cross-origin use
+    cors_allow_methods: list[str] = ["GET"]  # add only methods the browser client needs
+    cors_allow_headers: list[str] = ["Content-Type", "X-CSRF-Token"]
 
     # OpenAPI validation
     openapi_validation_enabled: bool = True
@@ -856,69 +1078,99 @@ except ExceptionGroup as eg:
 
 _Source: template-python_
 
+This helper is for small, trusted integration responses. Validate the destination
+before calling it; this is not an SSRF filter. Use a bounded streaming adapter for
+large or untrusted response bodies. Automatic retries are limited to GET/HEAD;
+mutations need a separate, explicit idempotency contract.
+
 ```python
 # src/app/core/http.py
 import asyncio
-from collections.abc import AsyncGenerator
+import math
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from random import SystemRandom
+
 import httpx
+
 from app.core.config import get_settings
+
+_jitter = SystemRandom()
 
 @asynccontextmanager
 async def get_http_client(
     timeout: float = 30.0, max_connections: int = 100,
 ) -> AsyncGenerator[httpx.AsyncClient]:
+    if not math.isfinite(timeout) or timeout <= 0 or max_connections < 1:
+        raise ValueError("HTTP timeout and connection limit must be positive")
     settings = get_settings()
-    limits = httpx.Limits(max_connections=max_connections, max_keepalive_connections=20)
+    limits = httpx.Limits(
+        max_connections=max_connections,
+        max_keepalive_connections=min(20, max_connections),
+    )
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(timeout),
         limits=limits,
+        follow_redirects=False,
         headers={"User-Agent": f"{settings.service_name}/{settings.service_version}"},
     ) as client:
         yield client
 
 
-async def retry_with_backoff(
-    coro_func, *args,
+async def retry_with_backoff[T](
+    coro_func: Callable[..., Awaitable[T]], *args: object,
     max_retries: int = 3,
     base_delay: float = 1.0,
     max_delay: float = 60.0,
-    exponential_base: float = 2.0,
-    retryable_exceptions: tuple[type[Exception], ...] = (
-        httpx.ConnectError, httpx.ReadTimeout,
-        httpx.WriteTimeout, httpx.ConnectTimeout,
-    ),
-    **kwargs,
-):
-    last_exception = None
-    for attempt in range(max_retries + 1):
-        try:
-            return await coro_func(*args, **kwargs)
-        except retryable_exceptions as e:
-            last_exception = e
-            if attempt == max_retries:
-                raise
-            delay = min(base_delay * (exponential_base ** attempt), max_delay)
-            jitter = delay * 0.25 * (2 * asyncio.get_event_loop().time() % 1 - 1)
-            await asyncio.sleep(delay + jitter)
-        except asyncio.CancelledError:
-            raise
-    raise last_exception or RuntimeError("Unexpected state")
+    total_timeout: float = 30.0,
+    **kwargs: object,
+) -> T:
+    # Caller must establish that the operation and its arguments are replay-safe.
+    if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+        raise ValueError("max_retries must be a nonnegative integer")
+    if any(not math.isfinite(value) or value <= 0
+           for value in (base_delay, max_delay, total_timeout)):
+        raise ValueError("Delays and total timeout must be finite and positive")
+    delay = min(base_delay, max_delay)
+    async with asyncio.timeout(total_timeout):
+        for attempt in range(max_retries + 1):
+            try:
+                return await coro_func(*args, **kwargs)
+            except (httpx.ConnectError, httpx.TimeoutException):
+                if attempt == max_retries:
+                    raise
+                await asyncio.sleep(_jitter.uniform(0, delay))
+                delay = min(delay * 2, max_delay)
+    raise RuntimeError("Retry loop exited without a result")
 
 
 async def fetch_with_retry(
-    url: str, method: str = "GET", max_retries: int = 3, timeout: float = 30.0, **kwargs,
+    url: str, method: str = "GET", max_retries: int = 3,
+    timeout: float = 30.0, total_timeout: float = 30.0,
 ) -> httpx.Response:
+    method = method.upper()
+    if method not in {"GET", "HEAD"}:
+        raise ValueError("Automatic retries require GET or HEAD")
     async with get_http_client(timeout=timeout) as client:
-        return await retry_with_backoff(client.request, method, url, max_retries=max_retries, **kwargs)
+        response = await retry_with_backoff(
+            client.request, method, url,
+            max_retries=max_retries, total_timeout=total_timeout,
+        )
+        response.raise_for_status()
+        return response
 ```
 
 Key design decisions:
 
-- Shared client via context manager for connection pooling
-- Exponential backoff with +/-25% jitter to prevent thundering herd
-- Always catch and re-raise `CancelledError` separately
-- `fetch_with_retry` is a convenience combining both
+- The client is closed on success, failure, or cancellation. For repeated calls,
+  reuse a client owned by the application lifespan to obtain connection pooling.
+- Full random jitter and capped doubling prevent synchronized retry storms;
+  one total deadline covers attempts, body reads, and backoff.
+- Only connection/timeout failures are retried. HTTP errors are raised, not
+  silently treated as success; retries of 429/503 need a service-specific policy
+  with bounded `Retry-After` handling.
+- Cancellation propagates naturally because `CancelledError` is not caught.
+  This does not establish that the upstream operation stopped.
 
 ---
 
@@ -1233,12 +1485,8 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    errors = exc.errors()
-    first = errors[0] if errors else {}
-    field = " -> ".join(str(loc) for loc in first.get("loc", []))
-    message = first.get("msg", "Validation error")
-    detail = f"{field}: {message}" if field else message
-    return JSONResponse(status_code=422, content={"detail": detail})
+    # Validator messages, locations, and input/context may contain submitted secrets.
+    return JSONResponse(status_code=422, content={"detail": "Invalid request"})
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -1247,6 +1495,10 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 ```
 
 All errors return `{"detail": "..."}` — consistent shape for clients.
+`AppException.detail` must be an application-owned public message, never a raw
+exception or submitted value. If field errors are needed, map only known schema
+fields/error kinds to fixed public messages. Configure exception-log redaction
+before exporting diagnostics; access-controlled logs can still leak secrets.
 
 ---
 
@@ -1847,23 +2099,26 @@ Key decisions:
   for state-changing POSTs [AUTH-006].
 - Auth-dependency failure (DB down) returns 503, never silently allows the
   request through [AUTH-009].
-- Provide a fake IdP behind a `provider_transport` override, refused outside
-  `development`/`test`, so local dev and CI don't need a real OAuth app
-  [AUTH-010].
+- Use a real local/ephemeral OIDC provider for development and CI [AUTH-010];
+  follow the SSO development and testing requirements above. Keep mocked principals
+  and fault-injection transports in the test harness, outside production handlers.
 
 ---
 
 ## Quick-start recipes
 
+Copy the full specification for every recipe. The lists below identify what to
+implement initially; they do not limit what is transferred to the project.
+
 ### New async job/worker
 
-Pick sections: 1-6, 7-11, 17, 19-21
+Apply initially: 1-6, 7-11, 17, 19-21
 
 ### New FastAPI web API
 
-Pick sections: 1-6, 7-9, 12-17, 19-21. Add 22 for session-based login. With
+Apply initially: 1-6, 7-9, 12-17, 19-21. Add 22 for session-based login. With
 a database, add **data-modelling-spec.md**.
 
 ### New distributable library
 
-Pick sections: 1-6, 18-19
+Apply initially: 1-6, 18-19

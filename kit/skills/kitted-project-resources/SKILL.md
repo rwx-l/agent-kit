@@ -20,6 +20,26 @@ Read the relevant document when planning or implementing that surface:
 
 Follow the consuming project's adopted standards when they differ. Refer to [platform detection](references/platform.md) for GitHub and GitLab CLI differences.
 
+## Adopting specifications
+
+When bootstrapping a project or adopting a stack specification, copy each
+applicable specification wholesale into the project's engineering standards
+location (default: `docs/standards/`), preserve its relative reference links,
+and link it from `AGENTS.md`. Do not transfer only the sections needed for the
+initial feature. Record the source path and agent-kit revision alongside the
+copy so updates can be reviewed against local changes. Preserve existing
+project-owned standards when refreshing a copy.
+
+Apply the shared baseline immediately, including tooling configuration and
+verification commands. Conditional sections remain available for later growth;
+implement them when the project gains that capability. For Python, adopt the
+complete Ruff configuration in section 2, adapting package names, paths, and
+Python target version, and enforce both lint and formatting checks locally and
+in CI. Record any intentional deviation in the project's standards.
+
+The optional template helper below copies starter files only; specification
+adoption and tooling configuration are separate steps.
+
 ## Container images
 
 Use [Docker Hardened Images by default](references/container-images.md) for application, build, CI, development, and test-service images. Follow the guide for variant selection, digest pinning, registry authentication, and documented compatibility exceptions.

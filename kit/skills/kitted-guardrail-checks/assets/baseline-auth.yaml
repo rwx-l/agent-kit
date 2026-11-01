@@ -95,13 +95,25 @@
   verify: Stop or stub the auth dependency as unavailable and expect protected routes to deny.
 
 - id: AUTH-010
-  title: Local dev provides a fake identity provider
+  title: SSO development and integration tests use an isolated real identity provider
   severity: SHOULD
-  why: Without a local identity provider, developers skip auth or share real credentials to test, and auth bugs reach CI.
+  why: A real local OIDC provider exercises protocol behavior without production credentials; unit mocks alone miss redirect, signing, and token-validation failures.
   phases: [plan, review]
   applies_when:
     - adding authentication to a project
-  rule: Provide a fake IdP in docker-compose so auth flows run locally without real credentials.
+  rule: |
+    For SSO, provide a real local OIDC provider (Keycloak or Dex) via Docker/Podman
+    Compose and an isolated ephemeral instance in integration tests and CI. Automate
+    test clients/users, exact redirect URIs, and readiness checks. Unit tests may
+    inject validated principals through the test harness; never ship authentication
+    bypass switches or fake login endpoints. Test real code/PKCE/state/nonce flows,
+    token rejection, authorization denial, outage, and logout/session replay.
+    Verify provider-specific policies in an isolated actual-provider staging tenant.
+  verify: |
+    Run the local/CI OIDC integration suite and confirm a real login/callback/logout
+    plus negative cases reject access before side effects. Inspect test provisioning,
+    loopback-only local exposure, cleanup, and production config for bypasses.
+  skip_when: Projects without SSO; use the applicable authentication flow's tests instead.
 
 - id: AUTH-011
   title: A session-based login can be ended by the user

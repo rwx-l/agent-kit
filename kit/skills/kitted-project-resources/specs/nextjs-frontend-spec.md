@@ -16,6 +16,235 @@ with the [UI/UX validation checklist](ui-ux-spec.md#11-validation-checklist).
 
 ---
 
+## Secure and defensive coding requirements
+
+These requirements are mandatory for new and changed code. Apply controls to the
+capabilities and trust boundaries the change actually touches; a library must
+expose the needed limits and cancellation hooks rather than invent an HTTP/auth
+layer. Keep this section in the full adopted spec. Examples below need the
+project's validation, authorization, and resource limits before production use.
+Document exceptions with the affected requirement, rationale, compensating
+control, owner, and review/expiry date.
+
+### Trust boundaries and invariants
+
+- Identify the caller, data sensitivity, protected operation, and failure behavior
+  before implementing a boundary. Distinguish untrusted requests, messages, files,
+  and external responses from already validated internal values. Stored data can
+  cross a trust boundary too; revalidate where its producer or integrity is not
+  trusted, rather than reparsing every internal value on every call.
+- Limit bytes and structural complexity before expensive parsing; then validate
+  types, lengths, ranges, finite numbers, enums, and allowed fields. Reject
+  ambiguous encodings and duplicate security-sensitive parameters. Define any
+  normalization or coercion explicitly and authorize the same canonical value
+  that will be used. Reject unknown write fields; allow additive external response
+  fields only when the consumed fields are validated and extras cannot affect behavior.
+- Pass validated, typed values internally. Use explicit update and response field
+  allowlists; never bind arbitrary input to persistence models. Keep domain
+  invariants at state changes, with database constraints and atomic transactions
+  where concurrency matters. Recheck mutable permissions/state in the transaction
+  or enforce them in the write predicate to avoid check-then-use races.
+- Validate configuration at startup, including positive limits and relationships
+  between settings. Missing security-critical configuration must stop startup;
+  development defaults and fake identities must be refused in production.
+
+### Authorization, sessions, and browser boundaries
+
+- Deny access by default through shared guards/dependencies, with explicitly public
+  entry points. Authorize each protected operation against the authenticated
+  identity, tenant, object, action, and privileged fields, including jobs and bulk
+  operations. Enforce this in the server/data-access layer reached by every entry
+  point; UI checks, opaque IDs, layouts, and redirects are insufficient.
+- Fail closed when authentication or policy dependencies fail; return a safe
+  unavailable response rather than permitting access. Use least-privilege service
+  identities and database credentials. Keep failed login/account-recovery responses
+  generic so they do not reveal account existence.
+- Use maintained authentication libraries. For signed tokens, validate signatures,
+  permitted algorithms, issuer, audience, expiry, and applicable replay protections.
+  Prefer OIDC for login; OAuth access tokens alone are not proof of identity. Use
+  library-supported state/nonce validation and PKCE for authorization-code flows. Verify
+  webhook signatures over the protocol's exact bytes before acting, with bounded
+  timestamp tolerance and atomic replay/deduplication checks.
+- Rotate session identifiers on login/privilege changes, enforce expiry and
+  server-side revocation on logout, and state the concurrent-session policy.
+  Use `Secure` in HTTPS deployments, `HttpOnly`, and appropriate `SameSite`
+  cookies; keep session credentials out of browser storage. Protect cookie-based
+  mutations with framework CSRF protection or verified tokens and trusted-origin
+  checks, including pre-login flows. GET/HEAD must not perform ordinary business
+  mutations; authentication callbacks must validate their protocol's single-use state.
+- Configure CORS only when needed, with explicit trusted origins for credentials;
+  CORS is not authorization or CSRF protection. Trust forwarded host/protocol/IP
+  headers only from configured proxies. Use configured canonical origins for
+  security-sensitive URLs. Set appropriate CSP, anti-framing, MIME-sniffing, and
+  HTTPS transport headers, including on error responses.
+
+### Injection, data exposure, and external access
+
+- Parameterize database values and allowlist dynamic identifiers/sort fields.
+  Never interpolate untrusted input into SQL, shell commands, templates, or code.
+  Invoke fixed executables without a shell, validate arguments, and use an option
+  terminator where supported; argument arrays alone do not prevent option injection.
+  Do not evaluate or deserialize executable untrusted input.
+- Constrain untrusted file paths to allowed roots. Resolve traversal and symlinks,
+  and use safe open/creation primitives to prevent races; a string-prefix check or
+  check followed by an ordinary open is insufficient. Use restrictive permissions.
+  Bound uploads and archives by bytes, expanded size, nesting, and entry count;
+  reject unsafe archive paths/links and keep uploads outside executable/public roots.
+- For user-influenced outbound requests, allowlist schemes, destinations, and
+  ports. Check all resolved addresses, including IPv6, against allowed networks;
+  block private, loopback, link-local, and metadata access unless the integration
+  explicitly needs it. Ensure the connection uses the vetted destination to avoid
+  DNS rebinding; recheck each redirect or disable redirects. Do not forward
+  credentials across origins. Enforce egress limits and retain TLS verification.
+- Keep credentials and sensitive data out of source, URLs, logs, telemetry, and
+  public errors. Prefer allowlisted structured log fields; redact before export,
+  including nested fields and exception text. Do not log whole request/response
+  objects. Use safe public error codes/messages and a server-generated correlation
+  ID; protected logs must still exclude secrets. Where a protocol requires a
+  short-lived code in a URL, scrub it from access logs and referrers.
+- Use maintained cryptographic libraries and secure random tokens; use library
+  constant-time comparison for secrets after validating type/length. Use a password
+  hashing library if passwords are stored, with rotation/revocation plans for keys
+  and credentials. Escape output for its destination; sanitize intentionally
+  supported rich HTML and validate URL schemes separately from HTML escaping.
+
+### Bounded work and explicit failure handling
+
+- Choose finite, documented per-operation limits for bytes, pages, batches,
+  queues, concurrency, and expensive work; enforce them before allocation or side
+  effects. Bound decompression and parsing complexity too. Rate-limit sensitive
+  operations using a trusted identity/source and shared enforcement when deployed
+  across replicas; avoid regex patterns with unbounded backtracking on untrusted input.
+- Set I/O and total operation deadlines, covering retries and body consumption.
+  Long-lived streams/workers need bounded messages, idle waits, and shutdown grace
+  periods rather than an arbitrary lifetime cap. Propagate deadlines and cancellation;
+  a timeout or cancelled await does not prove a thread, subprocess, or remote write
+  stopped. Clean up resources and reconcile uncertain outcomes before retrying.
+- Retry only documented transient failures with bounded attempts, backoff, jitter,
+  and an overall budget. Honor `Retry-After` within that budget. Do not blindly
+  retry validation, permission, or business failures. Retry mutations only with a
+  proven idempotency contract: scope the key to actor/operation, bind it to the
+  payload, and store the result atomically. Reuse a replayable request body.
+- Catch narrow expected errors and translate them at defined boundaries. Broad
+  catches belong at top-level error boundaries that report a safe failure and
+  preserve diagnostics. Never convert broken invariants or dependency failures
+  into empty success. Document partial-failure semantics; use durable queues or
+  an outbox when work must survive the request/process. Close resources in cleanup
+  paths, supervise background work, and bound shutdown/drain time.
+
+### Node.js / TypeScript requirements
+
+These rules cover Node.js scripts/server code and Next.js Route Handlers, Server
+Actions, and components.
+
+- Enable TypeScript `strict`, `noUncheckedIndexedAccess`, and
+  `exactOptionalPropertyTypes`. Treat external values as `unknown` and validate
+  with runtime schemas; type assertions and non-null assertions are not checks.
+  Check finite/safe integers where required, using decimal or integer minor units
+  for exact amounts. Define coercion explicitly; use `??` when falsy values are valid.
+- Keep privileged modules server-only, with `import "server-only"` in Next.js
+  modules that must not enter a client bundle. Never put secrets in `NEXT_PUBLIC_*`,
+  client props, or rendered HTML. All protected Route Handlers and Server Actions
+  must reach shared authentication and object-level authorization before data
+  access/effects; public entry points must be explicit in the shared policy.
+- Protected responses default to `Cache-Control: private, no-store`; configure
+  framework data caches separately. If caching is needed, scope keys to tenant,
+  identity, and permission state, authorize before cache access, and define expiry
+  and invalidation. Test isolation through the actual framework/CDN caching path.
+- Keep React escaping; sanitize data before `dangerouslySetInnerHTML`. Validate
+  redirect/navigation URLs against intended origins and schemes. Use own-property
+  lookups or `Map` for untrusted dictionary keys; reject prototype-pollution keys
+  when constructing/merging objects. Do not use `eval` or `new Function` on input.
+- Await or supervise every promise; `void` does not handle rejection. On parallel
+  failure, cancel and drain siblings where needed: `Promise.all` does not do so.
+  Use `AbortSignal` deadlines with APIs that honor them; `Promise.race` only stops
+  waiting. Bound fan-out, move heavy CPU work to workers, and keep blocking I/O out
+  of request handlers. Use `finally` for owned-resource cleanup.
+- Use `node:crypto`/Web Crypto for security tokens. Prefer `execFile`/`spawn` with
+  `shell: false`, validated arguments, output limits, and termination/cleanup on
+  timeout. Retain runtime validation even when TypeScript compilation succeeds.
+
+### SSO development and testing
+
+For projects with SSO, exercise the production OIDC client/token-validation code
+against a real isolated provider. Use the following layers:
+
+| Environment | Authentication setup | Evidence |
+| --- | --- | --- |
+| Local development | Local Keycloak (default) or Dex | Real login, callback, and logout flows |
+| Unit tests | Inject validated principals/claims through test fixtures | Deterministic business authorization and RBAC tests |
+| Integration tests and CI | Ephemeral Keycloak/Dex with automated provisioning | Real issuance, discovery/JWKS, token verification, and browser redirects |
+| Staging/UAT | Actual provider with an isolated test tenant/app registration | Provider-specific claims, tenant behavior, MFA, and access policies |
+| Production | Actual configured provider | Live authentication; never run destructive test scenarios here |
+
+Keycloak suits users, groups, roles, and session testing; Dex suits smaller OIDC
+fixtures. A maintained `oidc-provider` harness can generate protocol edge cases;
+HTTP mocks such as WireMock can inject endpoint failures. Mocks complement real
+protocol integration tests and cannot establish that the OIDC flow works.
+
+- Provision realms, clients, exact redirect/logout URI allowlists, and synthetic
+  admin, ordinary, restricted, and disabled users reproducibly. Pin a verified
+  provider image/version/digest, isolate CI instances, wait for discovery readiness,
+  and clean up state after tests. Follow the container-image policy; document a
+  compatibility exception if a suitable hardened provider image is unavailable.
+- Start the local provider with Docker or Podman/Compose. Publish development ports
+  on loopback only; `start-dev` modes and HTTP issuers are local-test exceptions,
+  never production defaults. Generate disposable local/CI credentials; keep them
+  out of source, shared logs, and production configuration.
+- Configure issuer, client ID, redirect URI, and server-side client credentials
+  per environment. The browser and application containers must resolve the same
+  canonical issuer; do not disable issuer/TLS validation to fix container routing.
+  Use Authorization Code + PKCE, state, and OIDC nonce validation through the auth
+  library. Confidential clients keep credentials and sessions on the server;
+  bearer-token APIs independently validate access tokens and required scopes.
+- Separate the OIDC adapter from application authorization through a validated
+  principal (issuer, subject, tenant, roles/scopes). Unit fixtures inject principals
+  only through the test harness. Do not ship `AUTH_BYPASS=true`, fake login routes,
+  or runtime switches that turn off production authentication.
+- Test valid login plus denied consent, mismatched/missing state or nonce, failed
+  PKCE, code replay, expired tokens, wrong issuer/audience, invalid signatures,
+  disallowed algorithms (including `none`), unknown key IDs, malformed claims,
+  and ID-token/access-token confusion. Use a controlled issuer/fault harness for
+  invalid tokens a normal provider will not issue; assert rejection before effects.
+- Where supported/used, test JWKS rotation and bounded refresh on unknown keys,
+  refresh-token rotation/reuse, session expiry, logout and old-session replay,
+  missing roles/scopes, disabled users, and cross-user/tenant access. Exercise IdP
+  outage/timeouts and fail closed. Local session revocation must take immediate
+  effect; document upstream token-revocation propagation and access-token lifetime.
+- Run real redirect/callback flows in browser integration tests and fail CI on auth
+  regressions. Local providers do not reproduce Entra/Okta/Google-specific policies;
+  verify those against the isolated actual-provider tenant before release. Treat
+  unsupported features as explicit coverage gaps, not passing tests.
+
+### Required verification
+
+For each changed boundary, record applicable controls, concrete limits, and the
+commands/tests that prove them. Test both accepted and rejected behavior; select
+cases for the changed capability rather than building unused security machinery:
+
+- Validation: malformed, unknown/duplicate fields, empty, zero, negative,
+  non-finite, boundary-size, and oversized values where applicable.
+- Access: missing/expired/revoked credentials, wrong role/tenant/object, and auth
+  dependency outage; prove rejected requests cause no protected read/write/effect.
+- State/work: concurrent writes, duplicate delivery/replay, idempotency-key payload
+  mismatch, timeout, cancellation, retry exhaustion, partial failure, and cleanup.
+- Exposure: safe errors and no secrets in logs/telemetry/responses; test browser
+  bundles, CSRF, redirects, and cache isolation when those surfaces change.
+
+Use deterministic fake clocks/transports for failure paths and real database or
+framework integration tests for constraints, transactions, and middleware. Avoid
+assertions that only prove a mocked validator or guard was called.
+
+Run lint/format checks, strict TypeScript checks, and relevant unit/integration
+tests locally and in CI; add browser checks for changed browser boundaries.
+Run secret detection, dependency vulnerability scanning, and SAST in CI, following the project's security thresholds (agent-kit baseline: high/critical
+dependency findings block; new SAST findings above the project threshold block).
+Use maintained dependencies and frozen lockfile installs. Review scanner results
+and narrow, expiring suppressions; missing/failed scans are not a pass. Static
+checks complement the behavioral evidence above.
+
+---
+
 ## 1. Project skeleton
 
 ### Directory layout (frontend view)
@@ -166,6 +395,7 @@ Key decisions:
     "isolatedModules": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
     "checkJs": true,
     "lib": ["dom", "ES2022"],
     "noEmit": true,
@@ -696,7 +926,7 @@ import { useEffect } from "react";
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   useEffect(() => {
-    console.error("Global error:", error);
+    console.error("Global error", { digest: error.digest });
   }, [error]);
 
   return (
@@ -767,10 +997,13 @@ const errorMap = {
 
 function AuthErrorContainer() {
   const search = useSearchParams();
-  const error = search.get("error") as ErrorTypes;
+  const value = search.get("error");
+  const error = value === ErrorTypes.Configuration || value === ErrorTypes.AccessDenied
+    ? value
+    : ErrorTypes.Default;
   return (
     <Suspense>
-      <div>{errorMap[error] || "Please contact us if this error persists."}</div>
+      <div>{errorMap[error]}</div>
     </Suspense>
   );
 }
@@ -803,7 +1036,9 @@ Key decisions:
   navigation, and RSC payloads can bypass them)
 - Route groups `(auth)` and `(protected)` for URL-free organization
 - Radix UI Theme wraps all content in root layout
-- `global-error.tsx` logs to console (captured by pino -> OTel)
+- `global-error.tsx` logs only the error digest in the browser. Browser logs need
+  an explicit, sanitized client telemetry integration; server pino does not
+  automatically capture them.
 
 ---
 
