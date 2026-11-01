@@ -38,17 +38,29 @@ def validate_source(kit):
     return manifest
 
 
-def build(tag, output):
+def release_tag(version, run_number):
+    """Give each workflow run a distinct patch within the manifest's release line."""
+    if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
+        raise ValueError('manifest version must be MAJOR.MINOR.PATCH')
+    if isinstance(run_number, bool) or not isinstance(run_number, int) or run_number < 1:
+        raise ValueError('run number must be a positive integer')
+    major, minor, patch = map(int, version.split('.'))
+    return f'v{major}.{minor}.{patch + run_number}'
+
+
+def build(tag, output, *, run_number=None):
     kit = ROOT / 'kit'
     manifest = validate_source(kit)
-    if not re.fullmatch(r'v\d+\.\d+\.\d+', tag) or tag != 'v' + manifest['version']:
+    expected = release_tag(manifest['version'], run_number) if run_number is not None else 'v' + manifest['version']
+    if not re.fullmatch(r'v\d+\.\d+\.\d+', tag) or tag != expected:
         raise ValueError('tag must be vMAJOR.MINOR.PATCH and match kit/apm.yml')
+    manifest['version'] = tag.removeprefix('v')
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='agent-kit-pack-') as temp:
         stage = Path(temp) / 'package'
         stage.mkdir()
-        shutil.copy2(kit / 'apm.yml', stage / 'apm.yml')
+        (stage / 'apm.yml').write_text(yaml.safe_dump(manifest, sort_keys=False))
         shutil.copytree(kit / 'skills', stage / 'skills',
                         ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         # APM needs a producer lockfile to emit pack.bundle_files integrity hashes.
@@ -85,5 +97,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('version')
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
+    parser.add_argument('--run-number', type=int, help='Build the automatic patch version for this workflow run')
     args = parser.parse_args()
-    build(args.version, args.output)
+    build(args.version, args.output, run_number=args.run_number)

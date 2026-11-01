@@ -192,6 +192,18 @@ class DistributionTests(unittest.TestCase):
             builder.build('v999.0.0', self.project / 'dist')
         self.assertFalse((self.project / 'dist').exists())
 
+    def test_automatic_release_version_is_staged_and_installable(self):
+        source = (ROOT / 'kit/apm.yml').read_bytes()
+        tag = builder.release_tag(self.version, 42)
+        archive = builder.build(tag, self.project / 'dist', run_number=42)
+        self.assertEqual((ROOT / 'kit/apm.yml').read_bytes(), source)
+        self.assertEqual(archive.name, f'agent-kit-{tag[1:]}.zip')
+        with zipfile.ZipFile(archive) as bundle:
+            metadata = json.loads(bundle.read(f'agent-kit-{tag[1:]}/plugin.json'))
+            self.assertEqual(metadata['version'], tag[1:])
+        self.apm('install', archive, '--target', 'codex')
+        self.check_install(['codex'])
+
     def test_template_helper_rejects_symlink_parents_before_writes(self):
         outside = self.project / 'outside'
         outside.mkdir()

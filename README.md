@@ -109,14 +109,19 @@ The builder stages only `kit/apm.yml` and `kit/skills/` in a temporary directory
 
 APM 0.35.0 requires two details captured by the builder: `apm lock` must precede packing to produce integrity metadata, and `apm pack --target all` avoids invalid `minimal` target metadata in a clean producer. The target flag is deprecated upstream, so keep this workaround until a tested APM upgrade removes the need for it.
 
-`.github/workflows/release.yml` validates pull requests and pushes to `main`. A matching `vMAJOR.MINOR.PATCH` tag runs the same checks and publishes the ZIP and checksums only after they pass. To release, merge the reviewed changes, ensure the version in `kit/apm.yml` matches, then tag that commit:
+`.github/workflows/release.yml` validates pull requests and publishes a GitHub Release for every push to `main` after all checks pass. No manual tag is needed. Each release tags the exact pushed commit and includes the ZIP and `SHA256SUMS`. Tag pushes do not trigger another release.
+
+Automatic versions add the workflow run number to the patch in `kit/apm.yml`: base `0.2.0`, run `42` produces `v0.2.42`. Pull-request runs may leave gaps. Keep the base version unchanged for routine releases; advance its major/minor and reset the patch to zero when starting a new release line. The builder stamps the automatic version into the staged package metadata and archive name; the checkout's manifest stays at the base version. Git source installs therefore retain the base metadata version; the Git ref/lockfile identifies the exact revision.
+
+To reproduce an automatic bundle locally:
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+python scripts/build_release.py v0.2.42 --run-number 42
 ```
 
-The tests exercise native source installation and frozen restoration, archive installation for both agents, dependency updates and reviewed archive overwrites, relative resource links, an installed guardrail script, archive integrity rejection, local-edit preservation, and explicit template copying. The release job has Contents write permission; validation has read-only permission. No npm package or custom registry is required.
+Publication uploads artifacts to a draft before making the release public. Rerunning a workflow resumes its draft or verifies the already published release at the same commit; it does not replace published assets. A tag belonging to another commit fails publication. Distinct pushes are not cancelled or serialized together, so every successful push can publish even during rapid updates.
+
+The tests exercise native source installation and frozen restoration, archive installation for both agents, dependency updates and reviewed archive overwrites, relative resource links, an installed guardrail script, archive integrity rejection, local-edit preservation, explicit template copying, automatic version metadata, and publication retries/collisions. The release job has Contents write permission; validation has read-only permission. No npm package or custom registry is required.
 
 Existing limitation: `test_resolve.py` expects absent `stack-go` and `stack-java` packs. It fails and remains outside the release gate. Go/Java automatic guardrail selection is incomplete; these distribution tests do not certify every skill workflow. Existing source attribution remains in the skills; a repository-wide distribution license has not been declared, and APM reports that as `NOASSERTION`.
 
