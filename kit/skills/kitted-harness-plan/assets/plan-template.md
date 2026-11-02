@@ -22,7 +22,8 @@
 - [ ] REQ-2 <error scenario>: test `<behaviour, e.g. rejects an empty title>` passes and asserts the error kind, not only the status
 - [ ] Edge cases: <empty title, 101-character title, missing role> each have a test
 - [ ] Conflict: <two parallel bookings for one slot create one booking> (only where the spec forbids conflicts)
-**Verify:** `<command that runs this task's tests, e.g. pnpm test src/domains/todos>`
+For documentation-only criteria, replace test items with named accuracy/coverage inspection and relevant lint evidence. Do not add tests that match comment text.
+**Verify:** `<scoped test command, or inspection/lint checks for documentation criteria>`
 
 ### Task 2: E2e: REQ-1 <critical path> (at least one per critical path)
 **What:** <The user journey this test walks.>

@@ -28,13 +28,13 @@ Does the code do what it is supposed to do? Does it meet the spec or acceptance 
 - Missing negative tests (only testing the happy path)
 
 **Spec-scenario coverage (when a spec or plan is provided):**
-- For each Given/When/Then scenario (REQ-N, KEEP-N) and each plan acceptance item (**Done when**), find the test that proves it. The plan's **Done when** item names the test; test names describe behaviour and do not carry the REQ id.
+- For each Given/When/Then scenario (REQ-N, KEEP-N) and each plan acceptance item (**Done when**), find the behavior test that proves it, or named accuracy/coverage inspection and relevant lint evidence for documentation-only criteria. The plan's **Done when** item names the evidence; test names describe behaviour and do not carry the REQ id.
 - The test must assert the outcome the spec states (status, response, UI state, side effect). A test that would still pass if the behaviour broke does not count, for example one that asserts only that the code runs, or that it returns whatever the code happens to return.
-- Name the scenario id in the finding, and say what the test must assert.
+- Name the scenario id and required behavioral assertion or missing documentation evidence. Never require comment-text tests; documentation findings use the adopted quality contract.
 
 **Severity guidance:**
 - KEEP scenario (behaviour that must not change) with no test that proves it: `critical`
-- REQ scenario or plan acceptance item with no test, or with a test that would still pass if the behaviour broke: `important`
+- Behavioral REQ scenario or plan acceptance item with no test, or with a test that would still pass if the behaviour broke: `important`
 - Missing a core requirement from the spec: `critical`
 - Edge case not handled that leads to wrong output: `important`
 - Scope creep (extra behavior not in spec): `important`
@@ -44,6 +44,15 @@ Does the code do what it is supposed to do? Does it meet the spec or acceptance 
 - Minor spec ambiguity where implementation is reasonable: `nit`
 
 ## 2. Quality
+
+For changed Auth/DB code, check the adopted [Auth/DB design](../../kitted-project-resources/specs/auth-db-design-spec.md)
+and project profile. Can a reader identify row purpose, sensitive values and
+representations, constraint consequences, app scope, lifecycle, invalid-input
+behavior and the code enforcing claimed protections? Missing explanations required
+by the adopted profile are actionable quality findings. False security/ownership
+claims can be correctness findings. Do not grade comment quantity or wording
+preferences as vulnerabilities.
+
 
 Readability and maintainability. Can another engineer understand and modify this code?
 

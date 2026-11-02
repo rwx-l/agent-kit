@@ -733,7 +733,7 @@ The same method in unrelated apps; the rule id shows exactly which row fired. Fa
 
 Two full trial runs with drawn charts: Trial runs
 
-## 12. Implementation on the Laif stack
+## 12. Implementation with React, Tailwind and shadcn
 
 The contract is the API and chart libraries are adapters behind it. App code imports only family templates from `@/viz/families/<family>`; each template measures the rows, picks its variant and hands the rows to that variant's renderer.
 
@@ -797,7 +797,7 @@ viz/
 - Interaction state is one object per screen, mirrored to the URL with `useSearchParams` and passed to charts through context. Renderers supply the mechanics: Recharts `Tooltip` and `Brush`, visx tooltip and brush, ECharts `dataZoom`, `brush` and `echarts.connect` for linked charts, MapLibre feature-state for highlight.
 - `select()` is pure: no clock, randomness, network or DOM reads. A `node:test` suite checks it four ways: a golden table of (contract, profile, context) → trace, including the interaction set, with fixtures on both sides of every threshold; every contract's `firstYes` matches its family; every pinned variant has a reason and is reachable; and the shadowing test below.
 - Shadowing test: every family row has a fixture written to reach it. The suite fails if that fixture is captured by an earlier row, or if any row is never reached by any fixture. A new row ships with its fixture.
-- Share `viz/` across repos as a [shadcn registry](https://ui.shadcn.com/docs/registry), so every app installs the same templates. Apps outside Laif keep the contracts, rules and tokens and swap only the renderers.
+- Share `viz/` across repos as a [shadcn registry](https://ui.shadcn.com/docs/registry), so every app installs the same templates. Apps using another stack keep the contracts, rules and tokens and swap only the renderers.
 
 ## 13. Pre-ship checklist
 

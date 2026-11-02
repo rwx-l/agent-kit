@@ -120,13 +120,13 @@ Keyboard functionality never depends on width or pointer media queries.
 | [9 · Data display](#9-data-display) | DAT-01–03 | Representations, formatting, selection |
 | [10 · Implementation adapter](#10-implementation-adapter) | — | Stack adapter, theme, shared shell, integration |
 | [11 · Validation checklist](#11-validation-checklist) | — | Acceptance checks and verification reporting |
-| [Appendix A · Colour reference](#appendix-a-colour-reference-laif-palette) | — | Snapshot of agent-kit's Laif palette |
+| [Appendix A · Colour reference](#appendix-a-colour-reference-example-palette) | — | Snapshot of agent-kit's example palette |
 | [Appendix B · Changelog](#appendix-b-changelog) | — | Revision notes and package verification |
 
 ### Adopting a project design system
 
 The consuming project's adopted design system is the palette authority. The
-bundled [Laif reference](#appendix-a-colour-reference-laif-palette) is the
+bundled [colour reference](#appendix-a-colour-reference-example-palette) is the
 fallback for a project adopting this spec without another selected theme. Its
 values are self-contained; no external local file is required. The adapter
 ([§10](#10-implementation-adapter)) adds accessible interaction roles without
@@ -159,7 +159,7 @@ Tokens and basics shared by every size class. Most of these don't change between
 **Rule:** Use the adopted project tokens for colours, typography, radii and repeated dimensions. Put raw brand values in the theme definition, not individual components. Preserve the existing visual identity unless the task changes it.
 **Why:** Semantic names express purpose and let themes change consistently. A new UI rule should not silently replace the project palette.
 
-When no project theme has been selected, the profile’s fallback is the [Laif colour reference](#appendix-a-colour-reference-laif-palette). An existing adopted design system takes precedence. The [stack adapter](#10-implementation-adapter) defines its theme behaviour and accessible interaction aliases. `surface`, `text`, `subtitle`, `divider` and `brand` retain their existing meanings. Use `action` / `on-action` for filled controls, `link` for links, `control-border` for necessary input boundaries and `focus` for focus outlines. These are deliberate additions, not aliases to unverified light coral.
+When no project theme has been selected, the profile’s fallback is the [bundled colour reference](#appendix-a-colour-reference-example-palette). An existing adopted design system takes precedence. The [stack adapter](#10-implementation-adapter) defines its theme behaviour and accessible interaction aliases. `surface`, `text`, `subtitle`, `divider` and `brand` retain their existing meanings. Use `action` / `on-action` for filled controls, `link` for links, `control-border` for necessary input boundaries and `focus` for focus outlines. These are deliberate additions, not aliases to unverified light coral.
 
 ```jsx
 // Illustrative: project tokens, no component-specific palette.
@@ -1526,7 +1526,7 @@ References: [Next.js error handling](https://nextjs.org/docs/app/getting-started
 
 ### Theme adapter
 
-Start from the [Laif reference](#appendix-a-colour-reference-laif-palette). These additions preserve the base palette while providing contrasting text, controls and focus indicators. Light coral `brand` remains a brand accent; it is not automatically safe as text or a white-text button fill.
+Start from the [bundled reference](#appendix-a-colour-reference-example-palette). These additions preserve the base palette while providing contrasting text, controls and focus indicators. Light coral `brand` remains a brand accent; it is not automatically safe as text or a white-text button fill.
 
 | Role | Light | Dark | Use |
 | --- | --- | --- | --- |
@@ -1728,11 +1728,11 @@ References: [reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html), [
 
 ---
 
-## Appendix A · Colour reference (Laif palette)
+## Appendix A · Colour reference (example palette)
 
-This profile's fallback colour scheme is the Laif palette: warm peach and cream surfaces, brown text, and coral accents in light mode; deep blue-black surfaces, cool pale text, and soft peach accents in dark mode.
+This profile's fallback colour scheme is the example palette: warm peach and cream surfaces, brown text, and coral accents in light mode; deep blue-black surfaces, cool pale text, and soft peach accents in dark mode.
 
-Source: Laif’s `web/app/globals.css`, captured in the supplied design reference on 17 October 2026. The values below are self-contained; the original local checkout is not required. Values below are copied from the stylesheet, with aliases resolved. Usage guidance describes how to apply the palette in future designs.
+Source: `web/app/globals.css` in the supplied design reference, captured on 17 October 2026. The values below are self-contained; the original local checkout is not required. Values below are copied from the stylesheet, with aliases resolved. Usage guidance describes how to apply the palette in future designs.
 
 ### Core palette
 
@@ -1809,7 +1809,7 @@ The stylesheet comments describe only dark mode as WCAG AA compliant. That state
 - Placed the complete profile beside the existing root stack specifications.
 - Added discovery links to the kit README and Next.js frontend spec, and conditional adoption guidance to the project instruction template.
 - Preserved APM’s existing skills-only packaging convention; consuming projects explicitly adopt reference specs.
-- Removed reliance on a workspace-only colour-spec path and clarified that Laif is a fallback when a project has no selected theme.
+- Removed reliance on a workspace-only colour-spec path and clarified that the bundled palette is a fallback when a project has no selected theme.
 - Retained the existing checkout changes; no unrelated files were replaced.
 
 ### 1.1 · 17 October 2026
@@ -1818,7 +1818,7 @@ Revised the supplied ten-file UI/UX specification for use as an agent-kit respon
 
 - Added required/default/context-dependent levels and scoped the profile to relevant application work. Existing product decisions and accessible alternatives can override design defaults without treating every deviation as an approval request.
 - Made medium-width behaviour explicit and reconciled spacing examples with the scale.
-- Preserved the Laif base palette through a portable reference snapshot and a documented token adapter. Added contrasting action/link/focus, control-border and error roles; explicit theme choices take precedence over system preference.
+- Preserved the example base palette through a portable reference snapshot and a documented token adapter. Added contrasting action/link/focus, control-border and error roles; explicit theme choices take precedence over system preference.
 - Replaced fine-pointer-only density refinements with a conservative custom variant that accounts for hover, coarse secondary inputs and a comfortable-density preference.
 - Corrected navigation route boundaries, exact-page ARIA semantics and detail-heading guidance.
 - Replaced competing fixed action/footer/toast examples with a shared shell ownership and space-reservation contract, with in-flow defaults and mobile-keyboard/zoom fallback guidance.

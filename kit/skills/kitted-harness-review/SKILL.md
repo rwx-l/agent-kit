@@ -15,6 +15,12 @@ source:
 
 Four passes on the branch, in order: an isolated code review, a full regression run, a check of the plan's acceptance criteria, and a walk of the spec against the running app that also captures the MR evidence. Fix what they find, then report.
 
+Use this full workflow for release readiness. An explanation, comment-only edit
+or isolated diagnostic check does not automatically enter it. Reuse valid checks
+for unchanged code; sequence expensive builds before browser tests on constrained
+hosts. Report failed, skipped, unrun and pre-existing checks and tested boundaries.
+Reviewers receive the adopted Auth/DB profile alongside the relevant design reference.
+
 ## Artifacts
 
 - **Spec and plan:** paths in the arguments win. Otherwise use the spec and plan this branch added or changed last. A bug fix's plan is its fix record, which may have no spec.
@@ -32,12 +38,12 @@ One subagent reviews the code and grades the engineering standards, so the diff,
 
 1. Invoke `/kitted-guardrail-checks phase:review scope:diff plan:<plan path> dispatch:caller` (omit `plan:` if there is no plan). It runs the resolver and returns a values block. It starts no subagent.
 2. Invoke `Skill("kitted-code-review")` on the branch diff against the default branch, and pass the values block as its standards check. Do not read the diff yourself first: the reviewer must not share your context. Also pass:
-   - The spec and plan paths, as the review scope. With them, kitted-code-review checks each REQ, KEEP, and plan assumption, and checks that each scenario and **Done when** item has a test that proves it (its spec-scenario coverage rule).
+   - The spec and plan paths, as the review scope. With them, kitted-code-review checks each REQ, KEEP, and plan assumption, and checks that each behavioral scenario and **Done when** item has a test that proves it; documentation-only criteria have named accuracy/coverage inspection and relevant lint evidence (its spec-scenario coverage rule).
    - Check the project's own rules and agent instructions. A violation of a project rule is CRITICAL.
 3. Wait for the reviewer in this turn. Do not end the turn or schedule a wakeup while it runs.
 4. Run `python3 <guardrails-dir>/scripts/check.py grades .kitted/runs/review --plan <plan path>` (kitted-guardrail-checks step 9; omit `--plan` if there is no plan), where `<guardrails-dir>` is the `skill_dir` in the values block. If it exits 1, send the errors to the same reviewer, at most 2 times. Its report lists each FAIL: MUST is CRITICAL, SHOULD is IMPORTANT, MAY is NITPICK.
 
-Fix every CRITICAL and IMPORTANT finding, with a test that reproduces it where it is a behaviour bug, and commit each fix. For a coverage finding, write the test the finding describes; if it fails, fix the app. Fix a NITPICK only when it is a one-line change. If you reject a finding, write the reason in the plan under `## Decisions`. For a standards FAIL, cite its rule id in that entry, e.g. `- TEST-002 kept: no test database in CI yet, #12`.
+Fix every CRITICAL and IMPORTANT finding, with a test that reproduces it where it is a behaviour bug, and commit each fix. For a behavioral coverage finding, write the test the finding describes; if it fails, fix the app. For documentation coverage, supply the missing explanation and named inspection/lint evidence. Fix a NITPICK only when it is a one-line change. If you reject a finding, write the reason in the plan under `## Decisions`. For a standards FAIL, cite its rule id in that entry, e.g. `- TEST-002 kept: no test database in CI yet, #12`.
 
 **At most one more round, and only for what failed.** Keep the reviewer's agent id, and send round two to that same reviewer in one message. It already holds the rules, the spec, and the first diff, so a follow-up costs only the new commits. A fresh reviewer would re-read everything.
 
@@ -76,7 +82,7 @@ Rerun only the failed tests after each fix. Run the whole suite once more only i
 
 The reviewer in step 1 judged whether the tests prove the spec, because it did not write them. Do not re-judge coverage here. Instead, close the plan:
 
-- Tick each **Done when** item whose test now exists and passed in step 2.
+- Tick each behavioral **Done when** item whose test exists and passed in step 2; documentation-only items require recorded accuracy/coverage inspection and relevant lint evidence.
 - If an item is still open, its coverage finding was rejected or deferred. Record which, and why, under `## Decisions`.
 
 If the change is an OpenSpec change and `openspec-verify-change` (or `opsx:verify-change`) is installed, invoke it with the change name and treat its gaps the same way.
@@ -114,7 +120,7 @@ Report:
 
 - Review findings: fixed, rejected (with reason), and open.
 - Regression run: pass and fail counts per check, and confirmation that no existing test was removed or skipped.
-- Acceptance: each **Done when** item with its test, the tests added for coverage findings, and any item left open with the reason.
+- Acceptance: each **Done when** item with its behavior test or documentation inspection/lint evidence, the tests added for coverage findings, and any item left open with the reason.
 - Layout: per screen, the answers to the layout check questions, with the screenshot file, and the `break-ui` or impeccable findings if those ran.
 - Evidence: the `$EVID` folder, with the screenshots, video, and request/response file per scenario. kitted-harness-ship attaches them to the MR.
 

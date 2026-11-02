@@ -43,11 +43,20 @@ Turn a request into a confirmed spec and a short plan. The spec says what must b
 
 If the project already keeps specs or plans somewhere else, use its location and naming instead.
 
+## Scope first
+
+An explanation receives an explanation. A clear comment-only or small authorized
+edit does not require this feature-planning workflow. A requested amendment spec
+is itself authorized; deliver it without a second permission gate. Reuse existing
+authorization and ask only about unresolved material decisions.
+
 ## 1. Read before you ask
 
 1. Read the request, any spec the user names, the project's domain terms if it records them, and the code the change touches. Then load the other docs the change needs: the architecture doc if the change adds a module, route, or data flow, and only the decision records and learnings that match the area.
 2. If a plan for this feature exists with unchecked tasks for different work, stop and ask. Another session may be building it. If it is the same work, update it in place.
 3. If the request covers several independent subsystems, say so and plan the first one only.
+
+For Auth/DB work, read relevant sections of [Auth/DB design](../kitted-project-resources/specs/auth-db-design-spec.md) and the adopted project profile. Reuse decisions in chat, code and project docs; record only unresolved choices.
 
 Facts are yours to find. Decisions are the user's. Do not ask a question the code can answer.
 
@@ -113,6 +122,8 @@ Tests prove that the information is on the screen. They do not prove that the sc
 
 ## 3. Write the spec
 
+For touched Auth/DB surfaces, include selector validation boundaries, field purpose, enforcement/lifecycle owners and consequential constraints in the existing spec. Do not add a separate questionnaire or per-field document.
+
 If a spec already exists, check it against the INTENT, add what is missing, and keep its date. Otherwise, write the spec. Read the template first.
 
 **Preserve existing content.** Never drop or rewrite an existing `REQ-N`/`KEEP-N`, Constraint, Out-of-scope line, or Assumption to make room for new ones — extend the document instead. If the new INTENT genuinely conflicts with one (not just adds to it), flag the conflict and ask the user before removing or changing it; do not resolve it silently. At the spec gate, call out any requirement you did remove or materially reword so the user can object before it's gone.
@@ -135,7 +146,7 @@ Write the plan in two passes: a draft, then the standards.
 
 - Slice vertically: each task delivers one working path (schema, logic, route, UI), not one layer.
 - Size each task: S is 1-2 files, M is 3-5 files. A task with more than 5 files or more than about 8 **Done when** items is L: split it. Shared setup that several slices need (a test database in CI, test env loading, seed data) is its own S task before the first slice that needs it.
-- Each task has a **What** paragraph (what works after it, and how), the REQ ids it covers, the tasks it depends on, the files it changes, its size, its **Done when** items, and a **Verify** command that runs only its tests. Write one item per Given/When/Then the task covers: the REQ id, then the test that proves it. Add items for the edge cases that apply (empty, zero, negative, maximum, malformed, missing or wrong role), and a parallel-request test where the spec forbids duplicates or conflicts. Implement builds exactly these items, so anything left out is not built.
+- Each task has a **What** paragraph (what works after it, and how), the REQ ids it covers, the tasks it depends on, the files it changes, its size, its **Done when** items, and a **Verify** command scoped to the task. Write one item per Given/When/Then: the REQ id, then its behavior test, or named accuracy/coverage inspection and relevant lint for documentation-only criteria. Add items for the edge cases that apply (empty, zero, negative, maximum, malformed, missing or wrong role), and a parallel-request test where the spec forbids duplicates or conflicts. Implement builds exactly these items, so anything left out is not built.
 - For a REQ with a load target, and only when the repo has a load-test suite, add a `Load: REQ-N` task. Its **Done when** item names the script in the existing suite and the threshold from the spec.
 - After a task that changes what users or clients see, add `E2e: REQ-N` tasks so each critical path has at least one e2e test: the flows users depend on, and the failures they must see. Cover edge cases and error inputs with unit and route tests instead.
 - For a composition REQ, the task that first renders the screen gets two **Done when** items: an e2e test that sets the REQ's viewport and data, and asserts that the elements in **Together** are in the viewport at once (Playwright `toBeInViewport()`) and that each long list scrolls inside its region, not the page; and `REQ-N screen matches the ## Screens sketch (screenshot check)`, which implement checks by eye. Order that task before any task that repeats the screen's pattern, so a wrong layout is caught once and not copied.
@@ -147,7 +158,7 @@ Write the plan in two passes: a draft, then the standards.
 
 - Add each MUST rule it returns as a **Done when** item on the task it affects, with its id: `- [ ] New routes are closed by default [AUTH-005]`.
 - Put SHOULD rules in the task as notes, with the id.
-- Cite a rule only on the task whose code it constrains. Leave out rules that apply to the whole change (the suite passes, every scenario has a test, code lives in its domain folder): review grades those anyway. Review grades every cited id.
+- Cite a rule only on the task whose code it constrains. Leave out rules that apply to the whole change (the suite passes, every behavioral scenario has a test and documentation criteria have inspection/lint evidence, code lives in its domain folder): review grades those anyway. Review grades every cited id.
 - If a rule changes the design (for example, it needs a shared auth guard or an expand-contract migration), change the tasks to match, and record why under `## Decisions`.
 
 **4c. Decisions.** Invoke `/kitted-write-adr` once with all the decisions, including any added in 4b. It applies its own tests and writes ADRs only for the ones that need one.

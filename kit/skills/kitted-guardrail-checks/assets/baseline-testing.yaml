@@ -73,16 +73,17 @@
     tests create.
 
 - id: TEST-007
-  title: Every MUST acceptance criterion has a test, including a boundary case
+  title: MUST criteria have evidence appropriate to behavior or documentation
   severity: MUST
   why: An acceptance criterion with no test is not verified, and boundary cases are where most defects are.
   phases: [plan, review]
   applies_when:
     - implementing a spec or plan with acceptance criteria
   rule: |
-    Each MUST acceptance criterion maps to at least one test that checks what the criterion
-    says, plus a boundary case (empty, zero, max, missing, or malformed input).
-  verify: List each MUST acceptance criterion with its test name, and expect none without a test.
+    Each behavioral MUST criterion maps to an automated behavior test plus a boundary
+    case (empty, zero, max, missing, or malformed input). Documentation-only criteria
+    use named accuracy/coverage inspection and relevant lint evidence, not comment-text tests.
+  verify: Map each MUST criterion to its behavior/boundary test or named documentation inspection and lint evidence.
 
 - id: TEST-008
   title: Tests check behaviour the project owns, and each adds a case

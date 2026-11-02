@@ -10,6 +10,14 @@ source:
 
 Build the plan task by task, with tests, in this session. The plan is the contract: build each task's **Done when** items, in order, and nothing outside them. Follow the project's agent instructions and checks.
 
+## Scope first
+
+For explanations and clear comment-only edits, use relevant sections of [Auth/DB design](../kitted-project-resources/specs/auth-db-design-spec.md)
+and the adopted project profile directly; do not require a plan or full feature
+workflow. Inspect the diff for accuracy and run relevant lint/format checks.
+No behavior tests for prose, migrations, implicit renames or policy changes.
+Required project gates remain binding; reuse existing authorization.
+
 ## Input
 
 A plan, a spec, or an explicit task list. If none exists, stop and ask for one.
@@ -19,9 +27,10 @@ A plan, a spec, or an explicit task list. If none exists, stop and ask for one.
 ## Process
 
 1. Read the plan, the spec, and the project's domain terms if it records them. Engineering standards arrive as **Done when** items that cite a rule id, such as `[AUTH-005]`; meet each one. Do not run kitted-guardrail-checks here. Use the domain terms in code and tests.
+   For Auth/DB tasks, use relevant sections of [Auth/DB design](../kitted-project-resources/specs/auth-db-design-spec.md) and the adopted profile even if the plan omitted readability. Add accurate field/lifecycle comments with implementation; make missing acceptance items explicit without inventing product behavior or security mechanisms.
 2. Invoke `/kitted-writing-tests` once, before the first task.
 3. For each task, in order:
-   1. Write the code and a test for each **Done when** item. A screenshot check item gets the check below instead.
+   1. Write the code and a test for each behavioral **Done when** item. Documentation-only criteria use named accuracy/coverage inspection and relevant lint evidence. A screenshot check item gets the check below instead.
    2. Run the task's **Verify** command, or, if it has none, the tests for the files this task touched. Do not run the full suite per task.
    3. Check off each **Done when** item and the task in the plan. Commit only the files this task touched, with a conventional commit message.
 4. For an e2e task, run a local app and test against it. If you started it, stop it when you finish.
@@ -40,7 +49,9 @@ A plan, a spec, or an explicit task list. If none exists, stop and ask for one.
 
 ## Verify
 
-Run once, after the last task: the lint auto-fix if the project has one, then typecheck, lint, and the full unit test suite. Fix every failure. Leave the e2e suite to kitted-harness-review, which runs it once with the rest of the regression run.
+For behavioral implementation and required project gates, run once after the last task: the lint auto-fix if the project has one, then typecheck, lint, and the full unit test suite. Fix every failure. Leave the e2e suite to kitted-harness-review, which runs it once with the rest of the regression run.
+
+Comment-only work uses the scoped checks above and REQ-9 of the shared reference. Report unrelated existing failures separately with evidence; do not claim failed checks passed or launch unrelated remediation. A later release review still runs required full regression.
 
 ## Gate
 

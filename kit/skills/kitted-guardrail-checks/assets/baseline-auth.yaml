@@ -10,7 +10,9 @@
     - adding or changing login, sessions, tokens, or password handling
   rule: |
     Use an established library (better-auth, NextAuth, Passport, authlib) or a managed
-    identity platform. Never hand-roll JWT validation, sessions, or password hashing.
+    identity platform. Never reinvent cryptography, JWT/protocol validation, or password hashing.
+    Application-owned account mapping and database session orchestration using
+    established libraries are allowed; preserve the required protocol protections.
 
 - id: AUTH-002
   title: Auth flows use OIDC or OAuth 2.0 with PKCE

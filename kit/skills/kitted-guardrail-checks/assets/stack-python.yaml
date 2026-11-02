@@ -14,6 +14,11 @@ rules:
   - changing type checker config or adding a Python package
   rule: Run `mypy --strict` or `pyright` in strict mode.
 patterns:
+  TYPE-001:
+  - 'SQLAlchemy mapper selectables used with Table-only methods without establishing isinstance(value, Table) or another validated narrowing'
+  - 'Optional inspection/constraint results dereferenced without a None check or an API mode guaranteeing a result'
+  - 'Blanket Any, type suppression, or invented SQLAlchemy attributes used to hide the actual contract'
+  - 'Not a violation: runtime validation-backed casts, checked Table narrowing, and explicitly handled optional results'
   TEST-005:
   - '`assert True`, `assert 1 == 1`, or a `test_*` body that is only `pass` or has no `assert`'
   - '`mock.return_value = x` then `assert mock() == x`'

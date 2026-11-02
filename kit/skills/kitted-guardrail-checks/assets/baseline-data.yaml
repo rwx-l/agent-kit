@@ -2,18 +2,21 @@
 # Schema: references/rule-format.md
 
 - id: DATA-001
-  title: Schema migrations are expand-contract with a rollback
+  title: Migrations match deployment compatibility and honest recovery
   severity: MUST
-  why: If the previous code version cannot run on the new schema, a deploy causes downtime and a rollback is not possible.
+  why: Overlapping app versions need compatible schemas; erased data cannot be restored by a fictional downgrade.
   phases: [plan, review]
   applies_when:
     - adding or changing a database migration
   rule: |
-    Add new structures before removing old ones, so each deploy works with the previous
-    version's code. Every migration has a tested rollback. A migration that changes or removes
-    a structure the current code uses ships in its own MR, merged before the code that needs it.
-  skip_when: The separate-MR part does not apply to a purely additive migration (a new table, or a new nullable or defaulted column) that the current code never reads. It still needs a tested rollback.
-  verify: Apply the migration, roll it back, and apply it again, expecting success each time.
+    Default to compatible expand-contract when old/new versions overlap; state
+    code/schema order without prescribing a universal separate-MR sequence.
+    An explicitly adopted maintenance window may stop old readers/writers/workers,
+    verify recovery, migrate, start compatible code and check readiness.
+    Test upgrade and promised recovery. Reversible downgrades must work;
+    destructive removal must not fabricate erased values. Clearly reject unsupported
+    downgrades and document forward recovery and retention/privacy implications.
+  verify: Test upgrade, relevant data/session preservation and the promised recovery on a disposable database.
 
 - id: DATA-002
   title: Caches define a TTL and an invalidation trigger
@@ -22,7 +25,8 @@
   phases: [plan, review]
   applies_when:
     - adding or changing a cache
-  rule: Every cache states its TTL and the event that invalidates an entry.
+  rule: Mutable application caches state their TTL/freshness policy and invalidation trigger.
+  skip_when: Immutable process-local model/schema metadata with documented process lifetime and any supported rebuild/invalidation mechanism.
 
 - id: DATA-003
   title: Sensitive data is classified, encrypted at rest, and has retention
@@ -34,7 +38,9 @@
     - adding a data store
   rule: |
     Classify each stored entity. Encrypt sensitive and personal data at rest and in transit.
-    State retention and the deletion path for personal data.
+    State retention and the deletion path for personal data. Persist personal claims
+    only for a current purpose with named consumers; minimize scopes and response
+    exposure. Preserve verified stable identity bindings when removing unused claims.
 
 - id: DATA-004
   title: Cross-context flows define compensating actions

@@ -50,7 +50,7 @@ Rules without `id`, `title`, `severity`, or `rule`, or with an unknown severity,
 
 A pack is a rule file for one topic or one stack. A shipped pack is `assets/<name>.yaml` and is listed as `- pack: <name>`:
 
-- Baseline packs, one per topic: `baseline-contracts`, `baseline-domain`, `baseline-code` (CODE and TYPE), `baseline-observability`, `baseline-config`, `baseline-resilience`, `baseline-events`, `baseline-data`, `baseline-testing`, `baseline-security`, `baseline-auth`, `baseline-local`
+- Baseline packs, one per topic: `baseline-contracts`, `baseline-domain`, `baseline-code` (CODE and TYPE), `baseline-observability`, `baseline-config`, `baseline-resilience`, `baseline-events`, `baseline-data`, `baseline-testing`, `baseline-security`, `baseline-auth`, `baseline-auth-db`, `baseline-local`
 - Stack packs: `stack-go`, `stack-java`, `stack-typescript`, `stack-python`
 
 A stack pack, or a pack you write for a framework, uses the mapping form:

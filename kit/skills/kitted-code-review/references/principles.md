@@ -80,6 +80,8 @@ Before flagging a pattern as wrong, read the surrounding code. Check:
 
 A pattern that violates a general rule but matches the established local convention is not a finding (unless the local convention itself is the problem, in which case flag the convention, not the individual instance).
 
+An explicitly adopted readability contract is a reviewable repository requirement. Missing required Auth/DB explanations can be quality findings; false protection claims can be correctness findings. Personal wording preferences and comment counts are not vulnerabilities.
+
 ## Decision Framework
 
 When uncertain whether something is a finding:

@@ -1897,213 +1897,55 @@ Auto-discovers keys from the forwarded SSH agent for commit signing.
 
 ---
 
-## 22. Session-based authentication (OAuth2 + PKCE)
+## 22. Session-based authentication (OAuth2 / OIDC)
 
-_Source: template-fastapi, hardened against `kitted-guardrail-checks` baseline-auth_
+For external login, use a provider-aware flow built on an established library.
+Read [Auth/DB design](auth-db-design-spec.md) for field purpose, storage choices,
+comments, lifecycle, and verification. Apply AUTH-001 through AUTH-011 where
+applicable. Record the provider/verified issuer, supported scopes, stable identity
+key, account binding, session policy, callback protections, expiry and revocation.
+Label optional local controls separately from protocol requirements.
 
-Canonical shape for login via an external OAuth2/OIDC provider (GitHub,
-Google, an internal IdP) with server-side sessions — not a JWT the client
-holds. Satisfies AUTH-001/002/004/005/006/007/009/010/011; re-derive nothing
-from this list per project, pull this section in instead.
+### Provider-aware contract
 
-```python
-# src/app/core/models.py
-from datetime import datetime
-from uuid import UUID, uuid4
-from sqlalchemy import ForeignKey, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+- Use the selected library/provider version's supported flow. OIDC adapters must
+  verify signature, issuer, audience, expiry, nonce and PKCE as applicable. A
+  GitHub user-info request is not a Google identity-token validation example.
+- Validate app selection before app-specific work. Consume a login attempt in a
+  transaction conditional on matching state, browser binding, app and expiry;
+  an invalid browser must not consume another browser's attempt.
+- Preserve the adopted session cardinality and duration. If one active session
+  per identity is chosen, enforce identity-based replacement transactionally
+  across browsers, backed by database uniqueness/serialization. Deleting only
+  the incoming cookie's session does not enforce that policy. Verify two-browser
+  and concurrent logins against the real database.
+- Hash high-entropy bearer session tokens to reduce database-read exposure.
+  State/browser hashes are storage choices; a local used-code table adds local
+  duplicate rejection beyond the provider's mandatory authorization-code reuse
+  rejection. Explain its incremental benefit, transaction and cleanup costs.
+- Explain recoverable encrypted verifier/nonce storage and key location. Retain
+  required callback, CSRF, authorization and expiry checks regardless of schema.
+- A stored CSRF token compared with a request header is the synchronizer-token
+  pattern. A header alone does not make it double-submit.
+- Sign-out invalidates server-side state and replay of the old token fails.
+- Follow AUTH-010: isolated real OIDC integration provider (Keycloak/Dex), unit
+  fixtures for validated principals, and isolated actual-provider staging for
+  provider-specific policy. Unit fixtures do not prove real Google login.
 
-class Identity(Base):
-    __tablename__ = "identities"
-    __table_args__ = (UniqueConstraint("provider", "provider_id"),)
-    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    provider: Mapped[str] = mapped_column(String(32))
-    provider_id: Mapped[str] = mapped_column(String(128))
+### Small illustrative decision examples
 
-class Session(Base):
-    __tablename__ = "sessions"
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256(token)
-    identity_id: Mapped[UUID] = mapped_column(ForeignKey("identities.id", ondelete="CASCADE"))
-    csrf: Mapped[str] = mapped_column(String(128))
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+These are design examples, not runnable handlers or a prescribed schema:
 
-class OAuthAttempt(Base):  # one row per in-flight login; deleted on first use
-    __tablename__ = "oauth_attempts"
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256(state)
-    browser_hash: Mapped[str] = mapped_column(String(64))
-    verifier: Mapped[str] = mapped_column(String(128))  # PKCE code_verifier
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+| Decision | Example and evidence |
+| --- | --- |
+| Identity binding | Verified `(issuer, subject)` for multiple issuers; no unused profile claims. |
+| Callback consumption | Conditional consume succeeds only for the bound unexpired attempt; wrong-browser replay leaves it available to the rightful browser. |
+| Session policy | Reuse the project's recorded single/multiple-session choice; prove replacement or coexistence through two browsers and competing logins. |
+| Maintenance | Runtime expiry checks reject access between bounded cleanup runs; each process installs its ORM hooks. |
 
-class OAuthCode(Base):  # unique constraint on id blocks authorization-code replay
-    __tablename__ = "oauth_codes"
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256(code)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-```
-
-```python
-# src/app/core/identity.py
-import hashlib, secrets
-from datetime import UTC, datetime, timedelta
-from uuid import uuid4
-from authlib.integrations.httpx_client import AsyncOAuth2Client
-from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse, Response
-from itsdangerous import BadSignature, URLSafeTimedSerializer
-from sqlalchemy import delete, select
-from sqlalchemy.dialects.postgresql import insert
-
-router = APIRouter()
-
-def digest(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
-
-def signer(settings: Settings) -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(settings.secret_key, salt="app-browser-v1")
-
-def set_cookie(response: Response, settings: Settings, name: str, value: str, seconds: int) -> None:
-    response.set_cookie(name, signer(settings).dumps(value), max_age=seconds,
-        secure=settings.environment == "production", httponly=True, samesite="lax", path="/")
-
-def read_cookie(request: Request, name: str, seconds: int) -> str | None:
-    try:
-        value = signer(request.app.state.settings).loads(request.cookies.get(name, ""), max_age=seconds)
-        return value if isinstance(value, str) else None
-    except BadSignature:
-        return None
-
-async def current_session(request: Request) -> Session | None:
-    settings: Settings = request.app.state.settings
-    token = read_cookie(request, "app_session", settings.session_seconds)
-    if token is None:
-        return None
-    async with request.app.state.database.sessions() as session:
-        return await session.scalar(select(Session).where(
-            Session.id == digest(token), Session.expires_at > datetime.now(UTC)))
-
-def oauth_client(request: Request) -> AsyncOAuth2Client:
-    settings: Settings = request.app.state.settings
-    return AsyncOAuth2Client(settings.oauth_client_id, settings.oauth_client_secret,
-        redirect_uri=settings.base_url + "/auth/callback", scope="read:user",
-        code_challenge_method="S256", timeout=settings.oauth_timeout)
-
-@router.post("/auth/login")
-async def login_start(request: Request) -> Response:
-    settings: Settings = request.app.state.settings
-    browser, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
-    async with oauth_client(request) as client:
-        url, state = client.create_authorization_url(settings.oauth_authorize_url, code_verifier=verifier)
-    async with request.app.state.database.sessions.begin() as session:
-        session.add(OAuthAttempt(id=digest(state), browser_hash=digest(browser), verifier=verifier,
-            expires_at=datetime.now(UTC) + timedelta(seconds=settings.oauth_seconds)))
-    response = RedirectResponse(url, status_code=303)
-    set_cookie(response, settings, "app_oauth", browser, settings.oauth_seconds)
-    return response
-
-@router.get("/auth/callback")
-async def login_callback(request: Request) -> Response:
-    settings: Settings = request.app.state.settings
-    database = request.app.state.database
-    state = request.query_params.get("state", "")
-    browser = read_cookie(request, "app_oauth", settings.oauth_seconds)
-    async with database.sessions.begin() as session:
-        attempt = await session.scalar(
-            delete(OAuthAttempt).where(OAuthAttempt.id == digest(state)).returning(OAuthAttempt))
-    if (attempt is None or browser is None or attempt.browser_hash != digest(browser)
-            or attempt.expires_at <= datetime.now(UTC) or request.query_params.get("error")
-            or not request.query_params.get("code")):
-        return RedirectResponse("/login?error=oauth_failed", status_code=303)
-    async with database.sessions.begin() as session:
-        accepted = await session.scalar(insert(OAuthCode).values(id=digest(request.query_params["code"]),
-            expires_at=datetime.now(UTC) + timedelta(seconds=settings.oauth_seconds))
-            .on_conflict_do_nothing().returning(OAuthCode.id))
-    if accepted is None:
-        return RedirectResponse("/login?error=invalid_oauth_state", status_code=303)
-    try:
-        async with oauth_client(request) as client:
-            token = await client.fetch_token(settings.oauth_token_url, code=request.query_params["code"],
-                code_verifier=attempt.verifier)
-            client.token = token
-            profile = (await client.get(settings.oauth_profile_url)).json()
-        provider_id = str(profile["id"])
-    except Exception:
-        return RedirectResponse("/login?error=oauth_failed", status_code=303)
-    session_token = secrets.token_urlsafe(48)
-    previous = read_cookie(request, "app_session", settings.session_seconds)
-    async with database.sessions.begin() as session:
-        await session.execute(insert(Identity).values(id=uuid4(), provider="default", provider_id=provider_id)
-            .on_conflict_do_nothing(index_elements=["provider", "provider_id"]))
-        identity = await session.scalar(select(Identity).where(
-            Identity.provider == "default", Identity.provider_id == provider_id))
-        if previous:  # single active session per identity: a new login ends the old one
-            await session.execute(delete(Session).where(Session.id == digest(previous)))
-        session.add(Session(id=digest(session_token), identity_id=identity.id,
-            csrf=secrets.token_urlsafe(32), expires_at=datetime.now(UTC) + timedelta(seconds=settings.session_seconds)))
-    response = RedirectResponse("/", status_code=303)
-    response.delete_cookie("app_oauth")
-    set_cookie(response, settings, "app_session", session_token, settings.session_seconds)
-    return response
-
-@router.post("/auth/logout")
-async def logout(request: Request) -> Response:
-    current: Session = request.state.session  # set by the access middleware below
-    async with request.app.state.database.sessions.begin() as session:
-        await session.execute(delete(Session).where(Session.id == current.id))
-    response = RedirectResponse("/login", status_code=303)
-    response.delete_cookie("app_session", path="/")
-    return response
-```
-
-```python
-# src/app/core/access.py — fail-closed middleware (AUTH-004/005/006/009)
-PUBLIC = {("GET", "/login"), ("POST", "/auth/login"), ("GET", "/auth/callback")}
-
-class AccessMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next) -> Response:
-        public = (request.method, request.url.path) in PUBLIC
-        session = None
-        if not public:
-            try:
-                session = await current_session(request)
-            except SQLAlchemyError:
-                return error("auth_unavailable", "Sign in temporarily unavailable", 503)
-            if session is None:
-                return (error("authentication_required", "Sign in required", 401)
-                    if request.url.path.startswith("/api/") else RedirectResponse("/login", status_code=302))
-            request.state.session = session
-        if request.method not in {"GET", "HEAD", "OPTIONS"}:
-            token = request.headers.get("x-csrf-token") or (await request.form()).get("csrf")
-            if not session or not token or not secrets.compare_digest(str(token), session.csrf):
-                return error("csrf_failed", "Refresh the page and try again", 403)
-        return await call_next(request)
-```
-
-Key decisions:
-
-- Server-side session, random token hashed before storage (`digest()`) — a
-  stolen database row cannot be replayed as a cookie, and vice versa.
-- PKCE S256 + `state` bound to a separate signed browser cookie — a leaked
-  `state` alone (e.g. via a referrer header) cannot complete someone else's
-  login [AUTH-002].
-- The authorization code and the state are each single-use: `OAuthAttempt`
-  is deleted on first read, `OAuthCode` has a unique constraint with
-  `on_conflict_do_nothing` — closes the code-replay window libraries don't
-  close for you.
-- Single active session per identity by default (a new login deletes the
-  old session) — state this explicitly either way in the plan, don't let it
-  fall out of whichever code happens to run first [AUTH-011].
-- `/auth/logout` deletes the session row (not just the cookie) and is left
-  out of `PUBLIC`, so the existing fail-closed middleware already guards it
-  — no separate auth check needed on the route itself [AUTH-011].
-- CSRF token lives on the session row, not just the cookie (double-submit
-  via a hidden form field or header) — `SameSite=Lax` alone is not enough
-  for state-changing POSTs [AUTH-006].
-- Auth-dependency failure (DB down) returns 503, never silently allows the
-  request through [AUTH-009].
-- Use a real local/ephemeral OIDC provider for development and CI [AUTH-010];
-  follow the SSO development and testing requirements above. Keep mocked principals
-  and fault-injection transports in the test harness, outside production handlers.
-
----
+Before publishing runnable adapter code, check imports, types and APIs against the
+actual pinned library and current provider documentation and run its integration
+tests. Do not copy an unchecked generic callback into an application.
 
 ## Quick-start recipes
 

@@ -28,6 +28,12 @@ Tests verify behavior through public interfaces, not implementation details. The
 
 ## What to test
 
+Verify documentation criteria by named inspection of accuracy and explanation
+coverage, plus relevant lint/format checks; never tests that match comment text.
+For Auth/DB behavior, select relevant cases from [Auth/DB design](../kitted-project-resources/specs/auth-db-design-spec.md) and the adopted profile.
+Test invariants through real database/API boundaries without private helper order.
+
+
 - Each behavior the plan or spec lists, including its error and boundary cases.
 - For a bug fix, first write a test that reproduces the bug and see it fail. Then fix the code, see the test pass, and run the full suite for regressions.
 
