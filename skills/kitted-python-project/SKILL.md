@@ -1,9 +1,21 @@
+---
+name: kitted-python-project
+description: Set up, run and check a Python 3.15 project (anything with a pyproject.toml, or code split across files that import each other) with uv, strict Ruff and ty settings, pytest and CI gates. Use for applications, services and libraries, alongside kitted-python's code and test rules.
+---
+
 # Python projects
+
+How a Python 3.15 project is laid out, set up and checked. The rules for
+writing the code and tests themselves are in the kitted-python skill.
+
+`<skill-dir>` is the folder holding this file.
+
+## Is it a project?
 
 A project is code split across files that import each other, or anything with
 a `pyproject.toml`. Several independent scripts in one folder are not a
-project; see [scripts.md](scripts.md). When scripts start sharing code, make
-them a project instead of having them import each other.
+project. When scripts start sharing code, make them a project instead of
+having them import each other.
 
 ## Layout
 
@@ -18,6 +30,8 @@ tests/
 
 ## Start one
 
+Needs uv 0.13.2 or newer; older uv can't install Python 3.15.
+
 ```bash
 uv init --package --python 3.15 <name>
 cd <name>
@@ -26,9 +40,11 @@ uv add --dev ruff ty pytest
 ```
 
 In an existing project with its own Ruff or ty settings, follow those. Tell
-the user how they differ from the skill's settings; don't change them.
+the user how they differ from this skill's settings; don't change them.
 
 ## Checks
+
+Run all four before saying work is done, and report what they printed:
 
 ```bash
 uv run ruff format .
@@ -37,7 +53,8 @@ uv run ty check
 uv run pytest
 ```
 
-`ruff format .` rewrites files; in CI use `ruff format --check .`.
+`ruff format .` rewrites files; in CI use `ruff format --check .`. The tools
+come from `uv.lock`, so everyone runs the same versions.
 
 ## Dependencies
 

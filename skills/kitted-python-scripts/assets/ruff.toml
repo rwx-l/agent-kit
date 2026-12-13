@@ -1,8 +1,7 @@
-# Ruff settings for kitted-python. Projects copy this file to their root;
-# scripts pass it with --config.
+# Ruff settings for kitted-python-scripts. Pass with --config, or copy into
+# a folder of scripts.
 line-length = 100
 target-version = "py315"
-src = ["src"]
 
 [lint]
 extend-select = [
@@ -14,11 +13,11 @@ extend-select = [
     "PT",   # pytest misuse
     "ANN",  # missing annotations and Any; ty does not report these
 ]
+ignore = [
+    "T201",    # print is a script's output, not leftover debugging
+    "TRY003",  # the raise message is what the user reads
+]
 
 [lint.per-file-ignores]
 # assert is how pytest checks; fixtures can look unused; tests return None.
-"**/tests/**" = ["S101", "ARG", "ANN201"]
 "**/test_*.py" = ["S101", "ARG", "ANN201"]
-# print is the output of a command-line entry point, not debugging.
-"**/__main__.py" = ["T201"]
-"**/cli.py" = ["T201"]
