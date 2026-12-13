@@ -232,5 +232,65 @@ class ReadTest(Agents):
         self.assertIn("Blocks:\n  t-0002", self.run_t(self.a, "show", "t-0003"))
 
 
+class LifecycleTest(Agents):
+    def test_claim_race_has_one_winner(self):
+        self.start()
+        self.make(self.a, "t-0001", "Fix login redirect")
+        self.run_t(self.b, "sync")
+        self.run_t(self.a, "claim", "t-0001")
+        # Bob claims by hand from the stale state, as a racing agent would.
+        path = self.b / ".tickets/t-0001.md"
+        path.write_text(path.read_text().replace("status: open", "status: in_progress\nassignee: bob"))
+        out = self.run_t(self.b, "save", "-m", "claim", code=3)
+        self.assertIn("assignee: bob", out)
+        self.assertIn("@alice", self.run_t(self.b, "ls"))
+        self.assertIn("in_progress by alice", self.run_t(self.b, "claim", "t-0001", code=1))
+
+    def test_claim_refuses_blocked_tickets(self):
+        self.start()
+        self.make(self.a, "t-0001", "First")
+        self.make(self.a, "t-0002", "Second", blocked_by="[t-0001]")
+        self.assertIn("blocked by t-0001", self.run_t(self.a, "claim", "t-0002", code=1))
+        self.run_t(self.a, "close", "t-0001")
+        self.assertIn("t-0002", self.run_t(self.a, "next"))
+
+    def test_set_review_and_release(self):
+        self.start()
+        self.make(self.a, "t-0001", "Ship billing page")
+        self.run_t(self.a, "claim", "t-0001")
+        self.run_t(self.a, "set", "t-0001", "status=in_review", "pr=https://example.com/pr/1")
+        self.assertNotIn("t-0001", self.run_t(self.b, "next"))
+        self.assertIn("yours", self.run_t(self.a, "next"))
+        self.run_t(self.a, "set", "t-0001", "status=bogus", code=1)
+        self.run_t(self.a, "set", "t-0001", "status=open")
+        self.assertNotIn("assignee", (self.a / ".tickets/t-0001.md").read_text())
+
+    def test_close_rules_and_reopen(self):
+        self.start()
+        self.make(self.a, "t-0001", "Cache user lookups")
+        self.make(self.a, "t-0002", "Memoise user lookups")
+        self.run_t(self.a, "close", "t-0002", "wontfix", code=1)
+        self.run_t(self.a, "close", "t-0002", "duplicate", "--reason", "same work", code=1)
+        self.run_t(self.a, "close", "t-0002", "duplicate", "--reason", "same work", "--by", "t-0001")
+        self.assertTrue((self.a / ".tickets/closed/t-0002.md").exists())
+        self.assertIn("closed:duplicate  Memoise user lookups — same work (by t-0001)",
+                      self.run_t(self.b, "ls", "--history"))
+        self.run_t(self.a, "reopen", "t-0002", "--reason", "different cache layer")
+        text = (self.a / ".tickets/t-0002.md").read_text()
+        self.assertIn("status: open", text)
+        self.assertNotIn("resolution", text)
+        self.assertIn("Reopened", text)
+
+    def test_archive_moves_old_closed_tickets(self):
+        self.start()
+        self.make(self.a, "t-0001", "Old thing", place="closed/", resolution="done",
+                  closed="2020-01-01")
+        self.make(self.a, "t-0002", "Recent thing")
+        self.run_t(self.a, "close", "t-0002")
+        self.assertIn("archived 1", self.run_t(self.a, "archive"))
+        self.assertTrue((self.a / ".tickets/archive/t-0001.md").exists())
+        self.assertTrue((self.a / ".tickets/closed/t-0002.md").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

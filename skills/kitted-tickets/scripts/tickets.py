@@ -11,6 +11,7 @@ first (nothing saved).
 """
 
 import argparse
+import datetime as dt
 import os
 import re
 import subprocess
@@ -23,6 +24,7 @@ UPSTREAM = f"{REMOTE}/{BRANCH}"
 DIRNAME = ".tickets"
 CAP = 20
 STATUSES = ("open", "in_progress", "in_review")
+RESOLUTIONS = ("done", "wontfix", "duplicate", "superseded")
 
 README = f"""# Tickets
 
@@ -344,6 +346,18 @@ def me(args):
     return name
 
 
+def move(d, t, place):
+    folder = d if place == "open" else d / place
+    folder.mkdir(exist_ok=True)
+    target = folder / t.path.name
+    t.path.rename(target)
+    t.path, t.place = target, place
+
+
+def today():
+    return dt.date.today().isoformat()
+
+
 # --- commands --------------------------------------------------------------
 
 
@@ -428,6 +442,88 @@ def cmd_show(root, args):
             capped(["  " + line(x) for x in items])
 
 
+def cmd_claim(root, args):
+    d = refresh(root, write=True)
+    t = find(d, args.id)
+    who = me(args)
+    if t.place != "open":
+        raise Fail(f"{t.id} is closed; reopen it first")
+    owner = t.get("assignee")
+    if t.status != "open" and owner and owner != who and not args.force:
+        raise Fail(f"{t.id} is {t.status} by {owner} since {t.get('claimed', '?')}")
+    b = blockers(t, {x.id: x for x in load(d)})
+    if b and not args.force:
+        raise Fail(f"{t.id} is blocked by {', '.join(b)}")
+    t.update(status="in_progress", assignee=who, claimed=today())
+    save(root, d, f"Claim {t.id}")
+    print(line(t))
+
+
+def cmd_set(root, args):
+    d = refresh(root, write=True)
+    t = find(d, args.id)
+    fields = {}
+    for pair in args.pairs:
+        key, eq, value = pair.partition("=")
+        if not eq or not key or key == "id":
+            raise Fail(f"expected key=value, got '{pair}'")
+        if key == "status" and value not in STATUSES:
+            raise Fail(f"status must be one of {', '.join(STATUSES)}; use close to close")
+        if value.startswith("[") or key in ("tags", "blocked_by", "relates_to", "decisions"):
+            value = parse_value(value) if value.startswith("[") else [v for v in value.split(",") if v]
+        fields[key] = value or None
+    if fields.get("status") == "open":
+        fields.setdefault("assignee", None)
+        fields.setdefault("claimed", None)
+    t.update(**fields)
+    save(root, d, f"Update {t.id}: {', '.join(fields)}")
+    print(line(t))
+
+
+def cmd_close(root, args):
+    d = refresh(root, write=True)
+    t = find(d, args.id)
+    if t.place != "open":
+        raise Fail(f"{t.id} is already closed")
+    if args.resolution != "done" and not args.reason:
+        raise Fail(f"--reason is required for {args.resolution}")
+    if args.resolution in ("duplicate", "superseded") and not args.by:
+        raise Fail(f"--by <id> is required for {args.resolution}")
+    if args.by:
+        find(d, args.by)
+    t.update(
+        status="closed", resolution=args.resolution, reason=args.reason,
+        by=args.by, closed=today(),
+    )
+    move(d, t, "closed")
+    save(root, d, f"Close {t.id} as {args.resolution}")
+    print(line(t))
+
+
+def cmd_reopen(root, args):
+    d = refresh(root, write=True)
+    t = find(d, args.id)
+    if t.place == "open":
+        raise Fail(f"{t.id} is not closed")
+    note = f"\nReopened {today()}: {' '.join(args.reason.split())}\n"
+    t.update(status="open", resolution=None, reason=None, by=None, closed=None,
+             assignee=None, claimed=None)
+    t.path.write_text(t.text.rstrip("\n") + "\n" + note)
+    move(d, t, "open")
+    save(root, d, f"Reopen {t.id}")
+    print(line(Ticket(t.path, "open")))
+
+
+def cmd_archive(root, args):
+    d = refresh(root, write=True)
+    cutoff = (dt.date.today() - dt.timedelta(days=args.days)).isoformat()
+    old = [t for t in load(d, ("closed",)) if t.get("closed", today()) < cutoff]
+    for t in old:
+        move(d, t, "archive")
+    save(root, d, f"Archive {len(old)} closed tickets")
+    print(f"archived {len(old)}")
+
+
 def parser():
     p = argparse.ArgumentParser(prog="tickets", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -456,6 +552,28 @@ def parser():
 
     s = add("show", cmd_show, "print a ticket and what links to it")
     s.add_argument("id")
+
+    s = add("claim", cmd_claim, "mark a ticket in_progress under your name")
+    s.add_argument("id")
+    s.add_argument("--as", dest="as_")
+    s.add_argument("--force", action="store_true")
+
+    s = add("set", cmd_set, "set front-matter fields: key=value (empty value removes)")
+    s.add_argument("id")
+    s.add_argument("pairs", nargs="+")
+
+    s = add("close", cmd_close, "close with a resolution and reason")
+    s.add_argument("id")
+    s.add_argument("resolution", nargs="?", choices=RESOLUTIONS, default="done")
+    s.add_argument("--reason")
+    s.add_argument("--by", help="the ticket this duplicates or is superseded by")
+
+    s = add("reopen", cmd_reopen, "bring a closed or archived ticket back")
+    s.add_argument("id")
+    s.add_argument("--reason", required=True)
+
+    s = add("archive", cmd_archive, "move old closed tickets to archive/")
+    s.add_argument("--days", type=int, default=90)
     return p
 
 
