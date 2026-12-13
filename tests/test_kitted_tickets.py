@@ -292,5 +292,37 @@ class LifecycleTest(Agents):
         self.assertTrue((self.a / ".tickets/closed/t-0002.md").exists())
 
 
+class NewTest(Agents):
+    def test_new_tickets_reach_other_agents(self):
+        self.start()
+        out = self.run_t(self.a, "new", "Export reports as CSV", "-p", "1", "--ac", "works")
+        tid = out.split()[0]
+        self.assertIn(f"{tid}  open  p1  Export reports as CSV", self.run_t(self.b, "next"))
+        text = (self.a / ".tickets" / f"{tid}.md").read_text()
+        self.assertIn("- [ ] works", text)
+
+    def test_new_checks_history_and_decisions(self):
+        self.start()
+        self.make(self.a, "t-0001", "Dark mode for settings page", place="closed/",
+                  resolution="wontfix", reason="brand rules forbid dark themes")
+        out = self.run_t(self.a, "new", "Add dark mode to settings", code=2)
+        self.assertIn("t-0001", out)
+        self.assertIn("brand rules forbid dark themes", out)
+        out = self.run_t(self.a, "new", "Rate limiting in the runner", code=2)
+        self.assertIn("docs/adr/0001-no-rate-limits-in-runner.md", out)
+        self.run_t(self.a, "new", "Add dark mode to settings", "--force", "--relates-to", "t-0001")
+        # Unrelated work is not blocked.
+        self.run_t(self.a, "new", "Export invoices as PDF")
+
+    def test_search_hides_closed_without_history(self):
+        self.start()
+        self.make(self.a, "t-0001", "Invoice export", place="closed/", resolution="done")
+        self.make(self.a, "t-0002", "Invoice emails")
+        out = self.run_t(self.a, "search", "invoice")
+        self.assertIn("t-0002", out)
+        self.assertNotIn("t-0001", out)
+        self.assertIn("t-0001", self.run_t(self.a, "search", "invoice", "--history"))
+
+
 if __name__ == "__main__":
     unittest.main()
