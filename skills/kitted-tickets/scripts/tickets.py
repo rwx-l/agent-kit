@@ -12,6 +12,7 @@ Exit codes: 0 ok, 1 error, 3 someone else changed the same ticket first
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -198,6 +199,133 @@ def save(root, d, message, attempts=4):
             raise Fail("push rejected: " + (push.stderr.strip().splitlines() or ["?"])[-1])
         rebase_onto_upstream(d)
     raise Fail("gave up after repeated push races; run the command again")
+
+
+# --- ticket files ----------------------------------------------------------
+#
+# A ticket is Markdown with front matter. The front matter is deliberately a
+# flat subset of YAML (key: value, inline [a, b] lists, block "- item"
+# lists) so it needs no library and agents can edit it by hand.
+
+FRONT = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
+
+
+def parse_value(v):
+    v = v.strip()
+    if v.startswith("[") and v.endswith("]"):
+        return [x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip()]
+    return v.strip("'\"")
+
+
+def parse(text):
+    """Split a ticket into (front matter dict, body)."""
+    m = FRONT.match(text)
+    if not m:
+        return {}, text
+    meta, key = {}, None
+    for line in m.group(1).splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("- ") and key:
+            if not isinstance(meta.get(key), list):
+                meta[key] = []
+            meta[key].append(stripped[2:].strip().strip("'\""))
+            continue
+        k, _, v = line.partition(":")
+        key = k.strip()
+        meta[key] = parse_value(v)
+    return meta, text[m.end():]
+
+
+def render_value(v):
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(v) + "]"
+    v = " ".join(str(v).split())
+    if v and (v[0] in "[{'\"#&*!|>%@`" or ": " in v or v.endswith(":")):
+        return '"' + v.replace('"', "'") + '"'
+    return v
+
+
+def set_fields(text, fields):
+    """Change front-matter keys in place; None removes a key.
+
+    Other lines, their order and the body are kept as they are, so hand
+    edits survive.
+    """
+    m = FRONT.match(text)
+    lines = m.group(1).splitlines() if m else []
+    body = text[m.end():] if m else text
+    out, done, skip_list = [], set(), False
+    for line in lines:
+        key = line.partition(":")[0].strip()
+        if skip_list and line.strip().startswith("- "):
+            continue
+        skip_list = False
+        if not line.startswith((" ", "-")) and key in fields:
+            done.add(key)
+            skip_list = True  # drop any block-list items under the old key
+            if fields[key] not in (None, "", []):
+                out.append(f"{key}: {render_value(fields[key])}")
+            continue
+        out.append(line)
+    for key, value in fields.items():
+        if key not in done and value not in (None, "", []):
+            out.append(f"{key}: {render_value(value)}")
+    return "---\n" + "\n".join(out) + "\n---\n" + body
+
+
+class Ticket:
+    """One ticket file. place is "open", "closed" or "archive"."""
+
+    def __init__(self, path, place):
+        self.path, self.place = path, place
+        self.text = path.read_text()
+        self.meta, self.body = parse(self.text)
+        self.id = self.meta.get("id") or path.stem
+        heading = re.search(r"^# +(.+)$", self.body, re.M)
+        self.title = heading.group(1).strip() if heading else self.id
+
+    def get(self, key, default=""):
+        return self.meta.get(key, default)
+
+    def ids(self, key):
+        v = self.meta.get(key) or []
+        return [v] if isinstance(v, str) else list(v)
+
+    @property
+    def status(self):
+        # The folder wins: a file in closed/ is closed whatever it says.
+        return "closed" if self.place != "open" else self.get("status", "open")
+
+    @property
+    def priority(self):
+        try:
+            return int(self.get("priority", 3))
+        except ValueError:
+            return 3
+
+    def update(self, **fields):
+        self.text = set_fields(self.text, fields)
+        self.path.write_text(self.text)
+        self.meta, self.body = parse(self.text)
+
+
+def load(d, places=("open", "closed", "archive")):
+    tickets = []
+    for place in places:
+        folder = d if place == "open" else d / place
+        for p in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+            if p.name != "README.md":
+                tickets.append(Ticket(p, place))
+    return tickets
+
+
+def find(d, tid):
+    for t in load(d):
+        if t.id == tid or t.path.stem == tid:
+            return t
+    raise Fail(f"no ticket {tid}")
 
 
 # --- commands --------------------------------------------------------------

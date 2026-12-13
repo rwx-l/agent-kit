@@ -4,6 +4,7 @@ Git tests build a bare remote and two clones (two agents, alice and bob)
 in a temp dir. Run: python3 -m unittest discover tests
 """
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -173,6 +174,47 @@ class SyncTest(Agents):
         self.assertIn("cannot reach the remote", self.run_t(self.a, "sync"))
         self.write(self.a, "t-0001.md", "x\n")
         self.assertIn("cannot fetch", self.run_t(self.a, "save", "-m", "x", code=1))
+
+
+class FileFormatTest(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("tickets", SCRIPT)
+        self.t = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.t)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_parse_inline_and_block_lists(self):
+        meta, body = self.t.parse(
+            "---\nid: t-1\ntags: [a, 'b']\nblocked_by:\n  - t-2\n  - t-3\n"
+            'reason: "x: y"\n---\n# Title\n'
+        )
+        self.assertEqual(meta["tags"], ["a", "b"])
+        self.assertEqual(meta["blocked_by"], ["t-2", "t-3"])
+        self.assertEqual(meta["reason"], "x: y")
+        self.assertEqual(body, "# Title\n")
+
+    def test_set_fields_changes_adds_and_removes(self):
+        text = "---\nid: t-1\nstatus: open\nblocked_by:\n  - t-2\n---\n# T\n"
+        out = self.t.set_fields(text, {"status": "closed", "blocked_by": None, "reason": "a: b"})
+        meta, body = self.t.parse(out)
+        self.assertEqual(meta, {"id": "t-1", "status": "closed", "reason": "a: b"})
+        self.assertEqual(body, "# T\n")
+        self.assertNotIn("t-2", out)
+
+    def test_folder_decides_place_and_status(self):
+        (self.d / "closed").mkdir()
+        (self.d / "t-0001.md").write_text("---\nid: t-0001\nstatus: in_progress\n---\n# Open\n")
+        (self.d / "closed/t-0002.md").write_text("---\nid: t-0002\nstatus: open\n---\n# Done\n")
+        (self.d / "README.md").write_text("# not a ticket\n")
+        tickets = {t.id: t for t in self.t.load(self.d)}
+        self.assertEqual(sorted(tickets), ["t-0001", "t-0002"])
+        self.assertEqual(tickets["t-0001"].status, "in_progress")
+        self.assertEqual(tickets["t-0002"].status, "closed")
+        self.assertEqual(self.t.find(self.d, "t-0002").title, "Done")
 
 
 if __name__ == "__main__":
