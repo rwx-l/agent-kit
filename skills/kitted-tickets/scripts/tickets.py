@@ -6,14 +6,16 @@ TICKETS_BRANCH / TICKETS_REMOTE). The script keeps a detached checkout of
 that branch at `<repo>/.tickets/` and pushes every change, so the code
 checkout is never touched and parallel agents see each other's changes.
 
-Exit codes: 0 ok, 1 error, 3 someone else changed the same ticket first
-(nothing saved).
+Exit codes: 0 ok, 1 error, 2 `new` found related tickets or decisions,
+3 someone else changed the same ticket first (nothing saved).
 """
 
 import argparse
 import datetime as dt
+import math
 import os
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +27,11 @@ DIRNAME = ".tickets"
 CAP = 20
 STATUSES = ("open", "in_progress", "in_review")
 RESOLUTIONS = ("done", "wontfix", "duplicate", "superseded")
+DECISION_DIRS = ("docs/adr", "docs/decisions", "adr")
+STOPWORDS = set(
+    "a an and are as at be by for from in into is it of on or the this that to "
+    "with when add make use fix update new should".split()
+)
 
 README = f"""# Tickets
 
@@ -384,6 +391,55 @@ def today():
     return dt.date.today().isoformat()
 
 
+# --- search ----------------------------------------------------------------
+
+
+def words(text):
+    return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in STOPWORDS]
+
+
+def decisions(root):
+    """Decision records (ADRs) in the code checkout: (path, title, text)."""
+    for rel in DECISION_DIRS:
+        folder = root / rel
+        for p in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+            text = p.read_text(errors="replace")
+            heading = re.search(r"^# +(.+)$", text, re.M)
+            yield p.relative_to(root), (heading.group(1) if heading else p.stem), text
+
+
+def matches(root, d, terms, strict=False):
+    """Rank tickets and decision records against the search terms.
+
+    strict (used by `new`): a hit needs a term in its title and at least
+    half of the terms overall, so unrelated tickets don't block creation.
+    """
+    terms = list(dict.fromkeys(terms))
+    if not terms:
+        return []
+    need = math.ceil(len(terms) / 2) if strict else 1
+    hits = []
+
+    def score(title, text):
+        title_w, all_w = set(words(title)), set(words(text))
+        in_title = [w for w in terms if w in title_w]
+        found = [w for w in terms if w in all_w or w in title_w]
+        if len(found) < need or (strict and not in_title):
+            return 0
+        return 2 * len(in_title) + len(found)
+
+    for t in load(d):
+        s = score(t.title, t.text)
+        if s:
+            hits.append((s, t.place == "open", line(t)))
+    for rel, title, text in decisions(root):
+        s = score(title, text)
+        if s:
+            hits.append((s, False, f"decision  {rel}  {title}"))
+    hits.sort(key=lambda h: (-h[0], not h[1]))
+    return [h[2] for h in hits]
+
+
 # --- commands --------------------------------------------------------------
 
 
@@ -557,6 +613,50 @@ def cmd_archive(root, args):
     print(f"archived {len(old)}")
 
 
+def cmd_search(root, args):
+    d = refresh(root, write=False)
+    found = matches(root, d, words(" ".join(args.terms)))
+    if not args.history:
+        found = [f for f in found if not f.split("  ")[1].startswith(("closed", "archive"))]
+    capped(found) if found else print("no matches")
+
+
+def cmd_new(root, args):
+    d = refresh(root, write=True)
+    if not args.force:
+        found = matches(root, d, words(args.title + " " + (args.description or "")), strict=True)
+        if found:
+            print("Related tickets or decisions exist. Read them, then add to one")
+            print("or rerun with --force (and --relates-to / --decision):")
+            capped(found, cap=8)
+            raise SystemExit(2)
+    existing = {t.id for t in load(d)}
+    tid = "t-" + secrets.token_hex(2)
+    while tid in existing:
+        tid = "t-" + secrets.token_hex(2)
+    fields = {
+        "id": tid,
+        "status": "open",
+        "priority": str(args.priority),
+        "type": args.type,
+        "tags": args.tags,
+        "blocked_by": args.blocked_by,
+        "parent": args.parent,
+        "relates_to": args.relates_to,
+        "decisions": args.decision,
+        "created": today(),
+    }
+    body = f"# {args.title}\n"
+    if args.description:
+        body += f"\n{args.description.strip()}\n"
+    if args.ac:
+        body += "\n## Acceptance criteria\n\n" + "".join(f"- [ ] {c}\n" for c in args.ac)
+    path = d / f"{tid}.md"
+    path.write_text(set_fields(body, fields))
+    save(root, d, f"New {tid}: {args.title}")
+    print(f"{tid}  {path.relative_to(root)}")
+
+
 def parser():
     p = argparse.ArgumentParser(prog="tickets", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -605,6 +705,23 @@ def parser():
 
     s = add("archive", cmd_archive, "move old closed tickets to archive/")
     s.add_argument("--days", type=int, default=90)
+
+    s = add("search", cmd_search, "search tickets and decision records")
+    s.add_argument("terms", nargs="+")
+    s.add_argument("--history", action="store_true", help="include closed and archived")
+
+    s = add("new", cmd_new, "create a ticket after checking for related work")
+    s.add_argument("title")
+    s.add_argument("-d", "--description")
+    s.add_argument("--ac", action="append", default=[], help="acceptance criterion (repeat)")
+    s.add_argument("-p", "--priority", type=int, choices=range(1, 5), default=3)
+    s.add_argument("-t", "--type", default="task", choices=("task", "bug", "feature", "chore"))
+    s.add_argument("--tags", nargs="*", default=[])
+    s.add_argument("--blocked-by", nargs="*", default=[])
+    s.add_argument("--parent")
+    s.add_argument("--relates-to", nargs="*", default=[])
+    s.add_argument("--decision", nargs="*", default=[], help="decision record id, e.g. 0004")
+    s.add_argument("--force", action="store_true", help="create despite related matches")
     return p
 
 
