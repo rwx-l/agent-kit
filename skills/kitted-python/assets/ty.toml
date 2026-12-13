@@ -1,0 +1,7 @@
+# Strict: every rule is an error, including rules that are warnings or off
+# by default, such as blanket `ty: ignore` comments.
+[environment]
+python-version = "3.15"
+
+[rules]
+all = "error"
