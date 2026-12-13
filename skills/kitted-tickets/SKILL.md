@@ -9,9 +9,10 @@ Tickets are Markdown files on a `tickets` branch in the project's own repo.
 No tracker, API or token. A small script does the git work; you decide what
 to write.
 
-`tickets` below means `python3 <skill-dir>/scripts/tickets.py`, where
-`<skill-dir>` is the folder holding this file. It needs Python 3.9+ and git,
-and works from anywhere in the repo.
+`tickets` below means `uv run <skill-dir>/scripts/tickets.py`, where
+`<skill-dir>` is the folder holding this file. It needs git and uv 0.13.2 or
+newer (uv installs Python 3.15 if it is missing), and works from anywhere in
+the repo. Never run it with `python3` directly.
 
 ## How it works
 

@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Tickets as Markdown files on a git branch. See ../SKILL.md.
 
 Tickets live on the `tickets` branch of `origin` (override with
