@@ -21,6 +21,8 @@ BRANCH = os.environ.get("TICKETS_BRANCH", "tickets")
 REMOTE = os.environ.get("TICKETS_REMOTE", "origin")
 UPSTREAM = f"{REMOTE}/{BRANCH}"
 DIRNAME = ".tickets"
+CAP = 20
+STATUSES = ("open", "in_progress", "in_review")
 
 README = f"""# Tickets
 
@@ -328,6 +330,46 @@ def find(d, tid):
     raise Fail(f"no ticket {tid}")
 
 
+def blockers(t, by_id):
+    """Ids in t's blocked_by that are still open."""
+    return [b for b in t.ids("blocked_by") if b in by_id and by_id[b].place == "open"]
+
+
+def line(t, by_id=None):
+    """One line per ticket, so listings stay cheap for agents to read."""
+    if t.place != "open":
+        status = f"{t.place}:{t.get('resolution', '?')}"
+        why = t.get("reason")
+        extra = f" — {why}" if why else ""
+        if t.get("by"):
+            extra += f" (by {t.get('by')})"
+        return f"{t.id}  {status}  {t.title}{extra}"
+    extra = ""
+    if t.get("assignee") and t.status != "open":
+        extra += f" @{t.get('assignee')}"
+    if by_id:
+        b = blockers(t, by_id)
+        if b:
+            extra += f" (blocked by {', '.join(b)})"
+    return f"{t.id}  {t.status}  p{t.priority}  {t.title}{extra}"
+
+
+def capped(lines, cap=CAP):
+    for text in lines[:cap]:
+        print(text)
+    if len(lines) > cap:
+        print(f"+{len(lines) - cap} more")
+
+
+def me(args):
+    name = getattr(args, "as_", None) or os.environ.get("TICKETS_AGENT")
+    if not name:
+        name = git("config", "user.name", check=False).stdout.strip()
+    if not name:
+        raise Fail("no agent name: pass --as NAME or set TICKETS_AGENT")
+    return name
+
+
 # --- commands --------------------------------------------------------------
 
 
@@ -358,6 +400,63 @@ def cmd_save(root, args):
     print("saved")
 
 
+def cmd_ls(root, args):
+    d = refresh(root, write=False)
+    places = ("open", "closed", "archive") if args.history else ("open",)
+    tickets = load(d, places)
+    by_id = {t.id: t for t in load(d)}
+    if args.status:
+        tickets = [t for t in tickets if t.status == args.status]
+    if args.tag:
+        tickets = [t for t in tickets if args.tag in t.ids("tags")]
+    tickets.sort(key=lambda t: (t.place != "open", t.priority, t.get("created")))
+    if not tickets:
+        print("no tickets")
+    capped([line(t, by_id) for t in tickets], cap=10_000 if args.all else CAP)
+
+
+def cmd_next(root, args):
+    d = refresh(root, write=False)
+    tickets = load(d)
+    by_id = {t.id: t for t in tickets}
+    try:
+        who = me(args)
+    except Fail:
+        who = None
+    mine = [
+        t for t in tickets
+        if t.place == "open" and t.status != "open" and who and t.get("assignee") == who
+    ]
+    ready = [
+        t for t in tickets
+        if t.place == "open" and t.status == "open" and not blockers(t, by_id)
+    ]
+    ready.sort(key=lambda t: (t.priority, t.get("created"), t.id))
+    for t in mine:
+        print("yours  " + line(t, by_id))
+    capped([line(t, by_id) for t in ready], cap=args.n)
+    if not mine and not ready:
+        print("nothing ready")
+
+
+def cmd_show(root, args):
+    d = refresh(root, write=False)
+    t = find(d, args.id)
+    tickets = load(d)
+    print(f"# file: {t.path.relative_to(root)}")
+    print(t.text.rstrip())
+    # Links are stored on one side only; work out the other side here.
+    related = {
+        "Blocks": [x for x in tickets if t.id in x.ids("blocked_by")],
+        "Children": [x for x in tickets if t.id in x.ids("parent")],
+        "Mentioned by": [x for x in tickets if x is not t and t.id in x.body],
+    }
+    for label, items in related.items():
+        if items:
+            print(f"\n{label}:")
+            capped(["  " + line(x) for x in items])
+
+
 def parser():
     p = argparse.ArgumentParser(prog="tickets", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -371,6 +470,19 @@ def parser():
     add("sync", cmd_sync, "pull the latest tickets into .tickets/")
     s = add("save", cmd_save, "commit and push hand edits in .tickets/")
     s.add_argument("-m", "--message", required=True)
+
+    s = add("ls", cmd_ls, "one line per ticket")
+    s.add_argument("--status", choices=STATUSES)
+    s.add_argument("--tag")
+    s.add_argument("--history", action="store_true", help="include closed and archived")
+    s.add_argument("--all", action="store_true", help="no output cap")
+
+    s = add("next", cmd_next, "your claimed tickets, then ready ones by priority")
+    s.add_argument("-n", type=int, default=5)
+    s.add_argument("--as", dest="as_")
+
+    s = add("show", cmd_show, "print a ticket and what links to it")
+    s.add_argument("id")
     return p
 
 

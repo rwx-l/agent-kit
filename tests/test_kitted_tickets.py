@@ -217,5 +217,49 @@ class FileFormatTest(unittest.TestCase):
         self.assertEqual(self.t.find(self.d, "t-0002").title, "Done")
 
 
+class ReadTest(Agents):
+    def test_next_offers_ready_tickets_by_priority(self):
+        self.start()
+        self.make(self.a, "t-0001", "Create schema", priority="2")
+        self.make(self.a, "t-0002", "Backfill data", priority="1", blocked_by="[t-0001]")
+        self.make(self.a, "t-0003", "Write docs", priority="1")
+        self.make(self.a, "t-0004", "Taken", status="in_progress", assignee="bob")
+        out = self.run_t(self.b, "next").splitlines()
+        self.assertEqual(out[0], "yours  t-0004  in_progress  p3  Taken @bob")
+        self.assertTrue(out[1].startswith("t-0003"))
+        self.assertTrue(out[2].startswith("t-0001"))
+        self.assertNotIn("t-0002", "\n".join(out))
+        self.assertIn("(blocked by t-0001)", self.run_t(self.b, "ls"))
+
+    def test_ls_filters_and_history(self):
+        self.start()
+        self.make(self.a, "t-0001", "Open one", tags="[ui]")
+        self.make(self.a, "t-0002", "Old one", place="closed/", resolution="wontfix",
+                  reason="not our problem")
+        self.assertIn("t-0001", self.run_t(self.a, "ls", "--tag", "ui"))
+        self.assertNotIn("t-0002", self.run_t(self.a, "ls"))
+        self.assertIn("t-0002  closed:wontfix  Old one — not our problem",
+                      self.run_t(self.a, "ls", "--history"))
+
+    def test_show_lists_what_links_here(self):
+        self.start()
+        self.make(self.a, "t-0001", "Epic")
+        self.make(self.a, "t-0002", "Child", parent="t-0001", blocked_by="[t-0003]")
+        self.make(self.a, "t-0003", "Blocker")
+        out = self.run_t(self.a, "show", "t-0001")
+        self.assertIn("# file: .tickets/t-0001.md", out)
+        self.assertIn("Children:\n  t-0002", out)
+        self.assertIn("Blocks:\n  t-0002", self.run_t(self.a, "show", "t-0003"))
+
+    def test_output_is_capped(self):
+        self.start()
+        for i in range(25):
+            self.write(self.a, f"t-{i:04}.md", f"---\nid: t-{i:04}\n---\n# Ticket {i}\n")
+        self.run_t(self.a, "save", "-m", "bulk")
+        out = self.run_t(self.a, "ls").splitlines()
+        self.assertEqual(len(out), 21)
+        self.assertEqual(out[-1], "+5 more")
+
+
 if __name__ == "__main__":
     unittest.main()
