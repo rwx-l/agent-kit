@@ -24,6 +24,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 BRANCH = os.environ.get("TICKETS_BRANCH", "tickets")
@@ -81,6 +82,13 @@ use `tickets.py`, which keeps a checkout at `{DIRNAME}/` in each clone.
 """
 
 
+# Front-matter values: scalars are strings, lists are lists of strings.
+# None in an update removes the key.
+type MetaValue = str | list[str]
+type Meta = dict[str, MetaValue]
+type FieldValue = MetaValue | None
+
+
 class Fail(Exception):
     code = 1
 
@@ -89,7 +97,7 @@ class Conflict(Fail):
     code = 3
 
 
-def warn(msg):
+def warn(msg: str) -> None:
     print(f"warning: {msg}", file=sys.stderr)
 
 
@@ -97,14 +105,16 @@ def warn(msg):
 
 
 @functools.cache
-def git_path():
+def git_path() -> str:
     path = shutil.which("git")
     if path is None:
         raise Fail("git is not installed or not on PATH")
     return path
 
 
-def git(*args, cwd=None, check=True, stdin=None):
+def git(
+    *args: str, cwd: Path | None = None, check: bool = True, stdin: str | None = None
+) -> subprocess.CompletedProcess[str]:
     # check=False here: the return code is inspected below so the error can
     # name the git subcommand that failed.
     p = subprocess.run(
@@ -116,7 +126,7 @@ def git(*args, cwd=None, check=True, stdin=None):
     return p
 
 
-def repo_root():
+def repo_root() -> Path:
     p = git("rev-parse", "--show-toplevel", check=False)
     if p.returncode:
         raise Fail("not inside a git repository")
@@ -127,7 +137,7 @@ def repo_root():
     return root
 
 
-def remote_has_branch(root):
+def remote_has_branch(root: Path) -> bool:
     p = git("ls-remote", "--exit-code", "--heads", REMOTE, BRANCH, cwd=root, check=False)
     if p.returncode == 2:
         return False
@@ -136,7 +146,7 @@ def remote_has_branch(root):
     return True
 
 
-def fetch(root):
+def fetch(root: Path) -> None:
     # Explicit refspec: single-branch clones don't fetch other branches.
     p = git(
         "fetch",
@@ -150,7 +160,7 @@ def fetch(root):
         raise Fail(f"cannot fetch '{BRANCH}' from '{REMOTE}'; nothing was saved")
 
 
-def exclude_checkout(root):
+def exclude_checkout(root: Path) -> None:
     """Hide .tickets/ from the code checkout's git status and searches."""
     common = Path(git("rev-parse", "--git-common-dir", cwd=root).stdout.strip())
     if not common.is_absolute():
@@ -163,7 +173,7 @@ def exclude_checkout(root):
             f.write(f"/{DIRNAME}/\n")
 
 
-def checkout(root):
+def checkout(root: Path) -> Path:
     """Return the tickets checkout, creating it if needed.
 
     It is a detached worktree, so every clone and every linked worktree of
@@ -184,21 +194,21 @@ def checkout(root):
     return d
 
 
-def dirty(d):
+def dirty(d: Path) -> bool:
     return bool(git("status", "--porcelain", cwd=d).stdout.strip())
 
 
-def ahead(d):
+def ahead(d: Path) -> int:
     return int(git("rev-list", "--count", f"{UPSTREAM}..HEAD", cwd=d).stdout)
 
 
-def commit_all(d, message):
+def commit_all(d: Path, message: str) -> None:
     git("add", "-A", cwd=d)
     if git("diff", "--cached", "--quiet", cwd=d, check=False).returncode:
         git("commit", "--quiet", "-m", message, cwd=d)
 
 
-def rebase_onto_upstream(d):
+def rebase_onto_upstream(d: Path) -> None:
     """Replay local ticket commits on the remote. On conflict, drop them.
 
     Dropping is deliberate: a conflict means another agent changed the same
@@ -219,7 +229,7 @@ def rebase_onto_upstream(d):
     )
 
 
-def refresh(root, write):
+def refresh(root: Path, *, write: bool) -> Path:
     """Bring the checkout up to date before reading or changing tickets.
 
     Reads never fail on a missing network or unsaved hand edits; they warn
@@ -243,7 +253,7 @@ def refresh(root, write):
     return d
 
 
-def save(root, d, message, attempts=4):
+def save(root: Path, d: Path, message: str, attempts: int = 4) -> None:
     """Commit and push; if another agent pushed first, rebase and retry."""
     commit_all(d, message)
     for _ in range(attempts):
@@ -271,27 +281,29 @@ def save(root, d, message, attempts=4):
 FRONT = re.compile(r"\A---\n(.*?)\n---\n?", re.DOTALL)
 
 
-def parse_value(v):
+def parse_value(v: str) -> str | list[str]:
     v = v.strip()
     if v.startswith("[") and v.endswith("]"):
         return [x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip()]
     return v.strip("'\"")
 
 
-def parse(text):
+def parse(text: str) -> tuple[Meta, str]:
     """Split a ticket into (front matter dict, body)."""
     m = FRONT.match(text)
     if not m:
         return {}, text
-    meta, key = {}, None
+    meta: Meta = {}
+    key: str | None = None
     for line in m.group(1).splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if stripped.startswith("- ") and key:
-            if not isinstance(meta.get(key), list):
-                meta[key] = []
-            meta[key].append(stripped[2:].strip().strip("'\""))
+        if stripped.startswith("- ") and key is not None:
+            items = meta.get(key)
+            if not isinstance(items, list):
+                items = meta[key] = []
+            items.append(stripped[2:].strip().strip("'\""))
             continue
         k, _, v = line.partition(":")
         key = k.strip()
@@ -299,7 +311,7 @@ def parse(text):
     return meta, text[m.end() :]
 
 
-def render_value(v):
+def render_value(v: str | list[str]) -> str:
     if isinstance(v, (list, tuple)):
         return "[" + ", ".join(v) + "]"
     v = " ".join(str(v).split())
@@ -308,7 +320,7 @@ def render_value(v):
     return v
 
 
-def set_fields(text, fields):
+def set_fields(text: str, fields: Mapping[str, FieldValue]) -> str:
     """Change front-matter keys in place; None removes a key.
 
     Other lines, their order and the body are kept as they are, so hand
@@ -317,7 +329,9 @@ def set_fields(text, fields):
     m = FRONT.match(text)
     lines = m.group(1).splitlines() if m else []
     body = text[m.end() :] if m else text
-    out, done, skip_list = [], set(), False
+    out: list[str] = []
+    done: set[str] = set()
+    skip_list = False
     for line in lines:
         key = line.partition(":")[0].strip()
         if skip_list and line.strip().startswith("- "):
@@ -326,12 +340,13 @@ def set_fields(text, fields):
         if not line.startswith((" ", "-")) and key in fields:
             done.add(key)
             skip_list = True  # drop any block-list items under the old key
-            if fields[key] not in (None, "", []):
-                out.append(f"{key}: {render_value(fields[key])}")
+            value = fields[key]
+            if value is not None and value not in ("", []):
+                out.append(f"{key}: {render_value(value)}")
             continue
         out.append(line)
     for key, value in fields.items():
-        if key not in done and value not in (None, "", []):
+        if key not in done and value is not None and value not in ("", []):
             out.append(f"{key}: {render_value(value)}")
     return "---\n" + "\n".join(out) + "\n---\n" + body
 
@@ -339,40 +354,42 @@ def set_fields(text, fields):
 class Ticket:
     """One ticket file. place is "open", "closed" or "archive"."""
 
-    def __init__(self, path, place):
+    def __init__(self, path: Path, place: str) -> None:
         self.path, self.place = path, place
         self.text = path.read_text()
         self.meta, self.body = parse(self.text)
-        self.id = self.meta.get("id") or path.stem
+        self.id = self.get("id") or path.stem
         heading = re.search(r"^# +(.+)$", self.body, re.MULTILINE)
         self.title = heading.group(1).strip() if heading else self.id
 
-    def get(self, key, default=""):
-        return self.meta.get(key, default)
+    def get(self, key: str, default: str = "") -> str:
+        """A scalar field. A list written where a scalar belongs is joined."""
+        value = self.meta.get(key, default)
+        return value if isinstance(value, str) else ", ".join(value)
 
-    def ids(self, key):
+    def ids(self, key: str) -> list[str]:
         v = self.meta.get(key) or []
         return [v] if isinstance(v, str) else list(v)
 
     @property
-    def status(self):
+    def status(self) -> str:
         # The folder wins: a file in closed/ is closed whatever it says.
         return "closed" if self.place != "open" else self.get("status", "open")
 
     @property
-    def priority(self):
+    def priority(self) -> int:
         try:
-            return int(self.get("priority", 3))
+            return int(self.get("priority", "3"))
         except ValueError:
             return 3
 
-    def update(self, **fields):
+    def update(self, **fields: FieldValue) -> None:
         self.text = set_fields(self.text, fields)
         self.path.write_text(self.text)
         self.meta, self.body = parse(self.text)
 
 
-def load(d, places=("open", "closed", "archive")):
+def load(d: Path, places: tuple[str, ...] = ("open", "closed", "archive")) -> list[Ticket]:
     tickets = []
     for place in places:
         folder = d if place == "open" else d / place
@@ -382,14 +399,14 @@ def load(d, places=("open", "closed", "archive")):
     return tickets
 
 
-def find(d, tid):
+def find(d: Path, tid: str) -> Ticket:
     for t in load(d):
         if t.id == tid or t.path.stem == tid:
             return t
     raise Fail(f"no ticket {tid}")
 
 
-def move(d, t, place):
+def move(d: Path, t: Ticket, place: str) -> None:
     folder = d if place == "open" else d / place
     folder.mkdir(exist_ok=True)
     target = folder / t.path.name
@@ -397,12 +414,12 @@ def move(d, t, place):
     t.path, t.place = target, place
 
 
-def blockers(t, by_id):
+def blockers(t: Ticket, by_id: dict[str, Ticket]) -> list[str]:
     """Ids in t's blocked_by that are still open."""
     return [b for b in t.ids("blocked_by") if b in by_id and by_id[b].place == "open"]
 
 
-def line(t, by_id=None):
+def line(t: Ticket, by_id: dict[str, Ticket] | None = None) -> str:
     """One line per ticket, so listings stay cheap for agents to read."""
     if t.place != "open":
         status = f"{t.place}:{t.get('resolution', '?')}"
@@ -414,22 +431,22 @@ def line(t, by_id=None):
     extra = ""
     if t.get("assignee") and t.status != "open":
         extra += f" @{t.get('assignee')}"
-    if by_id:
+    if by_id is not None:
         b = blockers(t, by_id)
         if b:
             extra += f" (blocked by {', '.join(b)})"
     return f"{t.id}  {t.status}  p{t.priority}  {t.title}{extra}"
 
 
-def capped(lines, cap=CAP):
+def capped(lines: list[str], cap: int = CAP) -> None:
     for text in lines[:cap]:
         print(text)
     if len(lines) > cap:
         print(f"+{len(lines) - cap} more")
 
 
-def me(args):
-    name = getattr(args, "as_", None) or os.environ.get("TICKETS_AGENT")
+def me(args: argparse.Namespace) -> str:
+    name: str = getattr(args, "as_", "") or os.environ.get("TICKETS_AGENT", "")
     if not name:
         name = git("config", "user.name", check=False).stdout.strip()
     if not name:
@@ -437,18 +454,18 @@ def me(args):
     return name
 
 
-def today():
+def today() -> str:
     return dt.date.today().isoformat()
 
 
 # --- search ----------------------------------------------------------------
 
 
-def words(text):
+def words(text: str) -> list[str]:
     return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in STOPWORDS]
 
 
-def decisions(root):
+def decisions(root: Path) -> Iterator[tuple[Path, str, str]]:
     """Decision records (ADRs) in the code checkout: (path, title, text)."""
     for rel in DECISION_DIRS:
         folder = root / rel
@@ -458,7 +475,7 @@ def decisions(root):
             yield p.relative_to(root), (heading.group(1) if heading else p.stem), text
 
 
-def matches(root, d, terms, strict=False):
+def matches(root: Path, d: Path, terms: list[str], *, strict: bool = False) -> list[str]:
     """Rank tickets and decision records against the search terms.
 
     strict (used by `new`): a hit needs a term in its title and at least
@@ -470,7 +487,7 @@ def matches(root, d, terms, strict=False):
     need = math.ceil(len(terms) / 2) if strict else 1
     hits = []
 
-    def score(title, text):
+    def score(title: str, text: str) -> int:
         title_w, all_w = set(words(title)), set(words(text))
         in_title = [w for w in terms if w in title_w]
         found = [w for w in terms if w in all_w or w in title_w]
@@ -493,7 +510,7 @@ def matches(root, d, terms, strict=False):
 # --- commands --------------------------------------------------------------
 
 
-def cmd_init(root, _args):
+def cmd_init(root: Path, _args: argparse.Namespace) -> None:
     if not remote_has_branch(root):
         # Build the first commit with plumbing so the code checkout's
         # branch, index and files are never touched.
@@ -506,14 +523,14 @@ def cmd_init(root, _args):
     print(f"tickets checkout at {d.relative_to(root)}/")
 
 
-def cmd_sync(root, _args):
+def cmd_sync(root: Path, _args: argparse.Namespace) -> None:
     d = refresh(root, write=False)
     print(
         f"{DIRNAME}/ in sync with {UPSTREAM}" if not dirty(d) else f"{DIRNAME}/ has unsaved edits"
     )
 
 
-def cmd_save(root, args):
+def cmd_save(root: Path, args: argparse.Namespace) -> None:
     d = checkout(root)
     commit_all(d, args.message)
     fetch(root)
@@ -522,7 +539,7 @@ def cmd_save(root, args):
     print("saved")
 
 
-def cmd_ls(root, args):
+def cmd_ls(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=False)
     places = ("open", "closed", "archive") if args.history else ("open",)
     tickets = load(d, places)
@@ -537,7 +554,7 @@ def cmd_ls(root, args):
     capped([line(t, by_id) for t in tickets], cap=10_000 if args.all else CAP)
 
 
-def cmd_next(root, args):
+def cmd_next(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=False)
     tickets = load(d)
     by_id = {t.id: t for t in tickets}
@@ -548,7 +565,7 @@ def cmd_next(root, args):
     mine = [
         t
         for t in tickets
-        if t.place == "open" and t.status != "open" and who and t.get("assignee") == who
+        if t.place == "open" and t.status != "open" and who is not None and t.get("assignee") == who
     ]
     ready = [
         t for t in tickets if t.place == "open" and t.status == "open" and not blockers(t, by_id)
@@ -561,7 +578,7 @@ def cmd_next(root, args):
         print("nothing ready")
 
 
-def cmd_show(root, args):
+def cmd_show(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=False)
     t = find(d, args.id)
     tickets = load(d)
@@ -579,7 +596,7 @@ def cmd_show(root, args):
             capped(["  " + line(x) for x in items])
 
 
-def cmd_claim(root, args):
+def cmd_claim(root: Path, args: argparse.Namespace) -> None:
     # refresh(write=True) pulls first, and save() refuses if another agent
     # claimed in the meantime, so two agents never both hold a ticket.
     d = refresh(root, write=True)
@@ -598,7 +615,7 @@ def cmd_claim(root, args):
     print(line(t))
 
 
-def cmd_set(root, args):
+def cmd_set(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=True)
     t = find(d, args.id)
     fields = {}
@@ -622,7 +639,7 @@ def cmd_set(root, args):
     print(line(t))
 
 
-def cmd_close(root, args):
+def cmd_close(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=True)
     t = find(d, args.id)
     if t.place != "open":
@@ -646,7 +663,7 @@ def cmd_close(root, args):
     print(line(t))
 
 
-def cmd_reopen(root, args):
+def cmd_reopen(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=True)
     t = find(d, args.id)
     if t.place == "open":
@@ -667,7 +684,7 @@ def cmd_reopen(root, args):
     print(line(Ticket(t.path, "open")))
 
 
-def cmd_archive(root, args):
+def cmd_archive(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=True)
     cutoff = (dt.date.today() - dt.timedelta(days=args.days)).isoformat()
     old = [t for t in load(d, ("closed",)) if t.get("closed", today()) < cutoff]
@@ -677,7 +694,7 @@ def cmd_archive(root, args):
     print(f"archived {len(old)}")
 
 
-def cmd_search(root, args):
+def cmd_search(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=False)
     found = matches(root, d, words(" ".join(args.terms)))
     if not args.history:
@@ -685,7 +702,7 @@ def cmd_search(root, args):
     capped(found) if found else print("no matches")
 
 
-def cmd_new(root, args):
+def cmd_new(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=True)
     if not args.force:
         found = matches(root, d, words(args.title + " " + (args.description or "")), strict=True)
@@ -721,11 +738,14 @@ def cmd_new(root, args):
     print(f"{tid}  {path.relative_to(root)}")
 
 
-def parser():
+type Command = Callable[[Path, argparse.Namespace], None]
+
+
+def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tickets", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    def add(name, fn, help_):
+    def add(name: str, fn: Command, help_: str) -> argparse.ArgumentParser:
         s = sub.add_parser(name, help=help_)
         s.set_defaults(fn=fn)
         return s
@@ -743,14 +763,14 @@ def parser():
 
     s = add("next", cmd_next, "your claimed tickets, then ready ones by priority")
     s.add_argument("-n", type=int, default=5)
-    s.add_argument("--as", dest="as_")
+    s.add_argument("--as", dest="as_", default="")
 
     s = add("show", cmd_show, "print a ticket and what links to it")
     s.add_argument("id")
 
     s = add("claim", cmd_claim, "mark a ticket in_progress under your name")
     s.add_argument("id")
-    s.add_argument("--as", dest="as_")
+    s.add_argument("--as", dest="as_", default="")
     s.add_argument("--force", action="store_true")
 
     s = add("set", cmd_set, "set front-matter fields: key=value (empty value removes)")
@@ -789,7 +809,7 @@ def parser():
     return p
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         args.fn(repo_root(), args)
