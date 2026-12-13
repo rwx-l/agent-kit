@@ -32,6 +32,14 @@ Start a new skill with:
 npx skills init skills/<skill-name>
 ```
 
+## Tests
+
+Skills with scripts have tests under `tests/` (stdlib only):
+
+```bash
+python3 -m unittest discover tests
+```
+
 ## License
 
 [MIT](LICENSE)

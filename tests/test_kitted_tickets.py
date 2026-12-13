@@ -1,0 +1,169 @@
+"""Tests for skills/kitted-tickets/scripts/tickets.py.
+
+Each git test builds a bare remote and two clones (two agents) in a temp
+dir. Run: python3 -m unittest discover tests
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/kitted-tickets/scripts/tickets.py"
+
+
+def sh(*args, cwd):
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+class Agents(unittest.TestCase):
+    """A bare remote with code on main, and two clones: alice and bob."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.remote = base / "remote.git"
+        sh("git", "init", "--quiet", "--bare", "-b", "main", str(self.remote), cwd=base)
+        seed = base / "seed"
+        sh("git", "clone", "--quiet", str(self.remote), str(seed), cwd=base)
+        self.ident(seed, "seed")
+        (seed / "docs/adr").mkdir(parents=True)
+        (seed / "docs/adr/0001-no-rate-limits-in-runner.md").write_text(
+            "# Rate limiting belongs at the gateway\n\nNot in the agent runner.\n"
+        )
+        (seed / "app.py").write_text("print('hi')\n")
+        sh("git", "add", "-A", cwd=seed)
+        sh("git", "commit", "--quiet", "-m", "seed", cwd=seed)
+        sh("git", "push", "--quiet", "origin", "main", cwd=seed)
+        self.a = self.clone("alice")
+        self.b = self.clone("bob")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def ident(self, repo, name):
+        sh("git", "config", "user.name", name, cwd=repo)
+        sh("git", "config", "user.email", f"{name}@example.com", cwd=repo)
+
+    def clone(self, name):
+        path = Path(self.tmp.name) / name
+        sh("git", "clone", "--quiet", str(self.remote), str(path), cwd=self.tmp.name)
+        self.ident(path, name)
+        return path
+
+    def run_t(self, repo, *args, code=0):
+        env = {k: v for k, v in os.environ.items() if k != "TICKETS_AGENT"}
+        p = subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            cwd=repo, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(p.returncode, code, p.stdout + p.stderr)
+        return p.stdout + p.stderr
+
+    def start(self):
+        self.run_t(self.a, "init")
+        self.run_t(self.b, "init")
+
+    def write(self, repo, name, text):
+        path = repo / ".tickets" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def make(self, repo, tid, title, place="", **fields):
+        """Write a ticket file by hand and save it, without `tickets new`."""
+        meta = {"id": tid, "status": "open", "priority": "3", "created": "2026-12-01"}
+        meta.update(fields)
+        front = "".join(f"{k}: {v}\n" for k, v in meta.items())
+        self.write(repo, f"{place}{tid}.md", f"---\n{front}---\n# {title}\n")
+        self.run_t(repo, "save", "-m", f"add {tid}")
+        return tid
+
+    def pre_push_race(self, repo, other_command):
+        """On repo's next push, run other_command in alice's clone first."""
+        flag = Path(self.tmp.name) / "raced"
+        if flag.exists():
+            flag.unlink()
+        hook = repo / ".git/hooks/pre-push"
+        hook.write_text(
+            "#!/bin/sh\n"
+            f'[ -e "{flag}" ] && exit 0\n'
+            f'touch "{flag}"\n'
+            f'cd "{self.a}" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE '
+            f"sh -c '{other_command}' >/dev/null\n"
+        )
+        hook.chmod(0o755)
+
+    def tickets_cmd(self, *args):
+        return f'"{sys.executable}" "{SCRIPT}" ' + " ".join(args)
+
+
+class SyncTest(Agents):
+    def test_init_leaves_code_checkout_alone(self):
+        self.run_t(self.a, "init")
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=self.a), "")
+        self.assertEqual(sh("git", "branch", "--show-current", cwd=self.a).strip(), "main")
+        self.assertTrue((self.a / ".tickets/README.md").exists())
+        # A second clone picks up the existing branch instead of creating one.
+        self.assertIn("checkout at .tickets/", self.run_t(self.b, "init"))
+
+    def test_saved_edits_reach_other_agents(self):
+        self.start()
+        self.write(self.a, "t-0001.md", "hello\n")
+        self.run_t(self.a, "save", "-m", "add")
+        self.run_t(self.b, "sync")
+        self.assertEqual((self.b / ".tickets/t-0001.md").read_text(), "hello\n")
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=self.a), "")
+
+    def test_edits_to_different_files_merge(self):
+        self.start()
+        self.write(self.a, "t-0001.md", "from alice\n")
+        self.write(self.b, "t-0002.md", "from bob\n")
+        self.run_t(self.a, "save", "-m", "alice")
+        self.run_t(self.b, "save", "-m", "bob")  # behind: rebased, then pushed
+        self.run_t(self.a, "sync")
+        self.assertTrue((self.a / ".tickets/t-0002.md").exists())
+        self.assertTrue((self.b / ".tickets/t-0001.md").exists())
+
+    def test_same_file_edit_is_refused(self):
+        self.start()
+        self.write(self.a, "t-0001.md", "first\n")
+        self.run_t(self.a, "save", "-m", "add")
+        self.run_t(self.b, "sync")
+        self.write(self.a, "t-0001.md", "alice\n")
+        self.run_t(self.a, "save", "-m", "alice")
+        self.write(self.b, "t-0001.md", "bob\n")
+        out = self.run_t(self.b, "save", "-m", "bob", code=3)
+        self.assertIn("Not saved", out)
+        self.assertIn("+bob", out)  # the lost change is shown
+        self.assertEqual((self.b / ".tickets/t-0001.md").read_text(), "alice\n")
+
+    def test_push_race_is_retried_or_refused(self):
+        self.start()
+        self.write(self.a, "shared.md", "first\n")
+        self.run_t(self.a, "save", "-m", "add")
+        self.run_t(self.b, "sync")
+        # Alice pushes another file in the gap between Bob's fetch and push.
+        self.pre_push_race(self.b, "echo alice > .tickets/a.md && " + self.tickets_cmd("save", "-m", "a"))
+        self.write(self.b, "b.md", "bob\n")
+        self.run_t(self.b, "save", "-m", "b")
+        self.assertTrue((self.b / ".tickets/a.md").exists())
+        # Same file: Bob loses and nothing of his is pushed.
+        self.pre_push_race(self.b, "echo alice > .tickets/shared.md && " + self.tickets_cmd("save", "-m", "s"))
+        self.write(self.b, "shared.md", "bob\n")
+        self.run_t(self.b, "save", "-m", "s", code=3)
+        self.run_t(self.a, "sync")
+        self.assertEqual((self.a / ".tickets/shared.md").read_text(), "alice\n")
+
+    def test_sync_works_offline_but_save_does_not(self):
+        self.start()
+        self.remote.rename(self.remote.with_suffix(".gone"))
+        self.assertIn("cannot reach the remote", self.run_t(self.a, "sync"))
+        self.write(self.a, "t-0001.md", "x\n")
+        self.assertIn("cannot fetch", self.run_t(self.a, "save", "-m", "x", code=1))
+
+
+if __name__ == "__main__":
+    unittest.main()
