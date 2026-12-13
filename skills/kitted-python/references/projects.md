@@ -1,7 +1,9 @@
 # Python projects
 
-A project is anything with a `pyproject.toml`, or code that will grow past one
-file.
+A project is code split across files that import each other, or anything with
+a `pyproject.toml`. Several independent scripts in one folder are not a
+project; see [scripts.md](scripts.md). When scripts start sharing code, make
+them a project instead of having them import each other.
 
 ## Layout
 
