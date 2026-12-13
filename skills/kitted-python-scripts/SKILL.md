@@ -60,16 +60,28 @@ subprocess.run([git, "status"], check=True)  # noqa: S603  # argument list, no s
 
 This is the only suppression this skill allows without asking the user.
 
-## Tests
+## What to check
 
-Required when other people or agents run the script, or when it changes
-files or data. Optional for a throwaway one-off. Put them beside the script as
-`test_<script>.py`.
+Format, lint and type checks always run, even on a throwaway. They take
+seconds, and the type check catches invented APIs (a function or argument
+that doesn't exist), the most common mistake in AI-written code.
+
+Tests depend on what a wrong run could do:
+
+| Script | Tests |
+|---|---|
+| A one-off run once, watched, changing nothing important | None; read it before running it |
+| A tool you reuse | Only for the tricky logic: parsing, dates, edge cases |
+| Run by other people or agents, or unattended | Yes |
+| Shipped inside a skill | Yes |
+| Deletes, moves or changes files or data, or touches credentials or money | Yes, whoever runs it |
+
+Put tests beside the script as `test_<script>.py`.
 
 ## Checks
 
-Run these before saying work is done, and report what they printed. Leave out
-the test file and the last line if there are no tests.
+Run these before saying work is done, and report what they printed. With no
+tests, leave out the test file and the last line.
 
 ```bash
 uv sync --script script.py
