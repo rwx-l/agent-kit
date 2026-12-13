@@ -34,10 +34,10 @@ npx skills init skills/<skill-name>
 
 ## Tests
 
-Skills with scripts have tests under `tests/` (stdlib only):
+Skills with scripts have tests under `tests/`, run with pytest on Python 3.15:
 
 ```bash
-python3 -m unittest discover tests
+uv run --python 3.15 --with pytest pytest tests
 ```
 
 ## License
