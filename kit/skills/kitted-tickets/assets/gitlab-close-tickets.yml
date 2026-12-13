@@ -1,0 +1,26 @@
+# Closes tickets named in Fixes:/Closes: trailers when commits land on the default branch.
+# Add this job to .gitlab-ci.yml (copy it, or `include:` the file) in a project that keeps
+# tickets on a tickets branch (.kitted/tickets.yml).
+#
+# Needs two CI/CD variables:
+#   KITTED_PYTHON_DEV_IMAGE  a digest-pinned DHI Python -dev image that includes git
+#                            (see kitted-project-resources/references/container-images.md)
+#   TICKETS_PUSH_TOKEN       masked project access token with write_repository, allowed to
+#                            push to the tickets branch
+close-tickets:
+  stage: .post
+  image: ${KITTED_PYTHON_DEV_IMAGE}
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+  resource_group: kitted-tickets
+  variables:
+    GIT_DEPTH: 0
+    KITTED_AGENT: gitlab-ci
+  script:
+    - git config user.name "gitlab-ci"
+    - git config user.email "gitlab-ci@${CI_SERVER_HOST}"
+    - git remote set-url origin "https://oauth2:${TICKETS_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    # Restores the kit's skills from apm.yml / apm.lock.yaml (see the agent-kit README).
+    - python -m pip install apm-cli==0.35.0 && apm install --frozen
+    - script=$(ls .agents/skills/kitted-tickets/scripts/tickets.py .claude/skills/kitted-tickets/scripts/tickets.py 2>/dev/null | head -n1)
+    - python "$script" close-from-commits "${CI_COMMIT_BEFORE_SHA}..${CI_COMMIT_SHA}"

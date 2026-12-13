@@ -138,4 +138,120 @@ t.meta["reason"] = 'Needs "quotes": and colons'
 t.save()
 assert cli.load(root / f"{retry}.md").meta["reason"] == 'Needs "quotes": and colons'
 
+
+# ---------- tickets branch sync: two clones sharing one remote ----------
+import shutil
+import sys
+
+cli.FETCH_EVERY = 0  # reads always fetch in tests
+base = Path(tempfile.mkdtemp())
+remote = base / "remote.git"
+subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+
+
+def clone(name):
+    d = base / name
+    subprocess.run(["git", "clone", "-q", str(remote), str(d)], check=True, env=git_env, stderr=subprocess.DEVNULL)
+    for k, v in (("user.name", name), ("user.email", f"{name}@t")):
+        subprocess.run(["git", "-C", str(d), "config", k, v], check=True)
+    return d
+
+
+def git_in(d, *args):
+    return subprocess.run(["git", "-C", str(d), *args], capture_output=True, text=True, check=True).stdout
+
+
+def sh(d, *argv, agent):
+    cwd = os.getcwd()
+    os.chdir(d)
+    os.environ["KITTED_AGENT"] = agent
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(list(argv))
+    finally:
+        os.chdir(cwd)
+    return code, out.getvalue() + err.getvalue()
+
+
+a_dir = clone("agent-a")
+(a_dir / "README.md").write_text("code\n")
+git_in(a_dir, "add", "README.md")
+git_in(a_dir, "commit", "-qm", "init")
+git_in(a_dir, "push", "-q", "origin", "main")
+
+code, out = sh(a_dir, "init", "--branch", "tickets", agent="agent-a")
+assert code == 0 and "created origin/tickets" in out, out
+assert (a_dir / ".kitted/tickets.yml").read_text().count("branch: tickets") == 1
+git_in(a_dir, "add", ".kitted/tickets.yml")
+git_in(a_dir, "commit", "-qm", "chore: tickets on the tickets branch")
+git_in(a_dir, "push", "-q", "origin", "main")
+b_dir = clone("agent-b")
+
+# A ticket created in clone A is on the remote branch and visible from clone B.
+code, tid = sh(a_dir, "create", "Build the agent runner", "--ac", "Runs one agent", agent="agent-a")
+tid = tid.strip()
+assert code == 0 and cli.ID_RE.fullmatch(tid), tid
+assert f"{tid}.md" in git_in(a_dir, "ls-tree", "--name-only", "origin/tickets")
+assert not (a_dir / ".kitted/tickets").exists() and git_in(a_dir, "status", "--porcelain") == ""
+assert "tickets: create" in git_in(a_dir, "log", "-1", "--format=%s", "origin/tickets")
+code, out = sh(b_dir, "next", agent="agent-b")
+assert code == 0 and tid in out, out
+
+# Claim race: B's push is rejected because A claims first (a pre-push hook in B makes
+# A claim at the last moment). B retries against the new state and is refused.
+hook = b_dir / ".git/hooks/pre-push"
+flag = base / "raced"
+hook.write_text(f"""#!/bin/sh
+[ -e "{flag}" ] && exit 0
+touch "{flag}"
+cd "{a_dir}" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE KITTED_AGENT=agent-a \\
+  "{sys.executable}" "{os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tickets.py')}" claim {tid} >/dev/null
+exit 0
+""")
+hook.chmod(0o755)
+code, out = sh(b_dir, "claim", tid, agent="agent-b")
+assert flag.exists(), "race hook did not run"
+assert code == 1 and "claimed by agent-a" in out, out
+hook.unlink()
+show = git_in(a_dir, "show", f"origin/tickets:{tid}.md")
+assert "claimed_by: agent-a" in show and "agent-b" not in show, show
+
+# Edits and reviews sync too; a ticket in review is not offered by next.
+code, out = sh(a_dir, "edit", tid, "--note", "runner skeleton pushed", "--check", "1", agent="agent-a")
+assert code == 0, out
+code, out = sh(a_dir, "review", tid, "--link", "https://example.invalid/pr/1", agent="agent-a")
+assert code == 0 and "in review" in out, out
+code, out = sh(b_dir, "show", tid, agent="agent-b")
+assert "status: in_review" in out and "runner skeleton pushed" in out and "- [x] Runs one agent" in out, out
+code, out = sh(b_dir, "claim", tid, agent="agent-b")
+assert code == 1 and "in review by agent-a" in out, out
+
+# CI path: a Fixes: trailer on main closes the ticket on the tickets branch.
+(a_dir / "runner.py").write_text("print('run')\n")
+git_in(a_dir, "add", "runner.py")
+git_in(a_dir, "commit", "-qm", f"feat: runner\n\nFixes: {tid}")
+code, out = sh(a_dir, "close-from-commits", "HEAD~1..HEAD", agent="ci")
+assert code == 0 and f"{tid} closed:done" in out, out
+code, out = sh(b_dir, "ls", "--all", agent="agent-b")
+assert "closed:done" in out and "Fixed in" in out, out
+code, out = sh(a_dir, "close-from-commits", "HEAD~1..HEAD", agent="ci")
+assert "no open tickets" in out, out
+
+# Offline: reads fall back to the last synced state; writes refuse.
+git_in(b_dir, "remote", "set-url", "origin", str(base / "missing.git"))
+code, out = sh(b_dir, "ls", "--all", agent="agent-b")
+assert code == 0 and tid in out and "could not reach origin" in out, out
+code, out = sh(b_dir, "create", "Offline ticket", "--force", agent="agent-b")
+assert code == 1 and "cannot fetch" in out, out
+git_in(b_dir, "remote", "set-url", "origin", str(remote))
+
+# A refused create (related ticket found) pushes nothing.
+before = git_in(a_dir, "rev-parse", "origin/tickets")
+code, out = sh(a_dir, "create", "Build the agent runner again", agent="agent-a")
+assert code == 2, out
+git_in(a_dir, "fetch", "-q", "origin")
+assert git_in(a_dir, "rev-parse", "origin/tickets") == before
+shutil.rmtree(base, ignore_errors=True)
+
 print("test_tickets: ok")

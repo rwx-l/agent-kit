@@ -1,0 +1,43 @@
+# Closes tickets named in Fixes:/Closes: trailers when commits land on main.
+# Copy to .github/workflows/close-tickets.yml in a project that keeps tickets on a
+# tickets branch (.kitted/tickets.yml). The job pushes to that branch, so leave the
+# tickets branch unprotected for github-actions[bot], or allow it to push there.
+name: Close tickets
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kitted-tickets-close
+  cancel-in-progress: false
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Restores the kit's skills from apm.yml / apm.lock.yaml. If agent-kit is private,
+      # give this step read credentials as described in the agent-kit README.
+      - name: Restore kit skills
+        run: |
+          python -m pip install apm-cli==0.35.0
+          apm install --frozen
+      - name: Close tickets from trailers
+        env:
+          KITTED_AGENT: github-actions
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          script=$(ls .agents/skills/kitted-tickets/scripts/tickets.py .claude/skills/kitted-tickets/scripts/tickets.py 2>/dev/null | head -n1)
+          python "$script" close-from-commits "$BEFORE..$AFTER"

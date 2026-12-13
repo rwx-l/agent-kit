@@ -13,16 +13,20 @@ Every list prints one line per ticket and is capped by --limit.
 """
 
 import argparse
+import contextlib
 import datetime as dt
+import io
 import json
 import os
+import random
 import re
 import secrets
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-STATUSES = ("open", "in_progress", "closed")
+STATUSES = ("open", "in_progress", "in_review", "closed")
 RESOLUTIONS = ("done", "wontfix", "duplicate", "superseded")
 TYPES = ("task", "bug", "feature", "chore")
 LINK_FIELDS = ("blocked_by", "parent", "relates_to", "supersedes", "decisions")
@@ -163,8 +167,9 @@ def load(path):
 
 
 class Store:
-    def __init__(self, root=None):
+    def __init__(self, root=None, repo=None):
         self.root = Path(root) if root else tickets_root()
+        self.repo = Path(repo) if repo else repo_root(self.root)
         self.tickets, self.dupes = {}, []
         for sub, bucket in (("", "active"), ("closed", "closed"), ("archive", "archive")):
             d = self.root / sub if sub else self.root
@@ -180,7 +185,7 @@ class Store:
                 self.tickets[t.id] = t
 
     def adr_dir(self):
-        return repo_root(self.root) / "docs" / "adr"
+        return self.repo / "docs" / "adr"
 
     def adrs(self):
         d = self.adr_dir()
@@ -276,7 +281,7 @@ def line(store, t, extra=""):
     s = f"{t.id}  [{status}] P{t.priority}  {clip(t.title, 72)}"
     if t.status == "closed" and t.meta.get("reason"):
         s += f"  ({clip(t.meta['reason'], 60)})"
-    if t.meta.get("claimed_by") and t.status == "in_progress":
+    if t.meta.get("claimed_by") and t.status in ("in_progress", "in_review"):
         s += f"  @{t.meta['claimed_by']}"
     return s + extra
 
@@ -375,7 +380,7 @@ def backlinks(store, t):
 
 def commits(store, tid, limit=3):
     try:
-        out = subprocess.run(["git", "-C", str(repo_root(store.root)), "log", "--oneline",
+        out = subprocess.run(["git", "-C", str(store.repo), "log", "--oneline",
                               f"--grep={tid}", "-n", str(limit + 1)],
                              capture_output=True, text=True, timeout=10).stdout.splitlines()
     except (OSError, subprocess.SubprocessError):
@@ -516,6 +521,8 @@ def cmd_claim(store, a):
     if store.blocked(t) and not a.force:
         raise TicketError(f"{t.id} is blocked by {', '.join(store.blocked(t))} (use --force to claim anyway)")
     holder = t.meta.get("claimed_by")
+    if t.status == "in_review" and holder and holder != me and not a.force:
+        raise TicketError(f"{t.id} is in review by {holder} (use --force to take it over)")
     if holder and holder != me and store.lease_active(t) and not a.force:
         raise TicketError(f"{t.id} is claimed by {holder} since {t.meta.get('claimed_at')} (lease {lease_minutes()} min)")
     t.meta.update(status="in_progress", claimed_by=me, claimed_at=now_iso())
@@ -579,25 +586,123 @@ def cmd_link(store, a):
     print(f"{t.id} {'-' if a.remove else '+'}{field} {target}")
 
 
-def cmd_close(store, a):
-    t = store.get(a.id)
-    res = a.resolution
-    if res != "done" and not a.reason:
+def close_ticket(store, t, res="done", reason="", by=""):
+    if res != "done" and not reason:
         raise TicketError(f"--reason is required for resolution {res}")
-    if res in ("duplicate", "superseded") and not a.by:
+    if res in ("duplicate", "superseded") and not by:
         raise TicketError(f"--by <ticket> is required for resolution {res}")
     t.meta.update(status="closed", resolution=res, closed=today())
-    if a.reason:
-        t.meta["reason"] = a.reason
-    if a.by:
-        other = store.get(a.by).id
+    if reason:
+        t.meta["reason"] = reason
+    if by:
+        other = store.get(by).id
         t.meta["duplicate_of" if res == "duplicate" else "superseded_by"] = other
     for k in ("claimed_by", "claimed_at"):
         t.meta.pop(k, None)
     store.place(t)
     unblocked = [o.id for o in store.tickets.values()
                  if t.id in o.links("blocked_by") and o.status != "closed" and not store.blocked(o)]
-    print(f"{t.id} closed:{res}" + (f"; now unblocked: {', '.join(unblocked)}" if unblocked else ""))
+    return f"{t.id} closed:{res}" + (f"; now unblocked: {', '.join(unblocked)}" if unblocked else "")
+
+
+def cmd_close(store, a):
+    print(close_ticket(store, store.get(a.id), a.resolution, a.reason, a.by))
+
+
+def cmd_review(store, a):
+    t = store.get(a.id)
+    if t.status == "closed":
+        raise TicketError(f"{t.id} is closed")
+    me = agent_name(a.as_)
+    t.meta.update(status="in_review", claimed_by=t.meta.get("claimed_by") or me)
+    t.meta.pop("claimed_at", None)
+    if a.link:
+        t.meta["review"] = a.link
+    store.place(t)
+    print(f"{t.id} in review" + (f" ({a.link})" if a.link else ""))
+
+
+SECTION_RE = re.compile(r"^## +(.+?)\s*$", re.M)
+
+
+def split_body(body):
+    """Return (description, [(heading, text), ...]) for a ticket body."""
+    parts = SECTION_RE.split(body)
+    desc, rest = parts[0].strip(), parts[1:]
+    return desc, [(rest[i].strip(), rest[i + 1].strip()) for i in range(0, len(rest), 2)]
+
+
+def join_body(desc, sections):
+    chunks = [desc] if desc else []
+    chunks += [f"## {h}\n\n{txt}" if txt else f"## {h}" for h, txt in sections]
+    return "\n\n".join(chunks)
+
+
+def set_section(sections, heading, text, append=False):
+    for i, (h, txt) in enumerate(sections):
+        if h.lower() == heading.lower():
+            sections[i] = (h, (txt + "\n" + text).strip() if append else text)
+            return
+    sections.append((heading, text))
+
+
+def cmd_edit(store, a):
+    t = store.get(a.id)
+    desc, sections = split_body(t.body)
+    changed = []
+    if a.title:
+        t.title = a.title.strip()
+        changed.append("title")
+    if a.description is not None:
+        desc = a.description.strip()
+        changed.append("description")
+    if a.ac:
+        set_section(sections, "Acceptance criteria", "\n".join(f"- [ ] {c}" for c in a.ac))
+        changed.append("criteria")
+    for n in a.check:
+        txt = next((x for h, x in sections if h.lower() == "acceptance criteria"), "")
+        items = [l for l in txt.splitlines() if re.match(r"- \[[ xX]\]", l)]
+        if not 1 <= n <= len(items):
+            raise TicketError(f"{t.id} has {len(items)} acceptance criteria; no #{n}")
+        target = items[n - 1]
+        set_section(sections, "Acceptance criteria", txt.replace(target, "- [x]" + target[5:], 1))
+        changed.append(f"criterion {n}")
+    if a.note:
+        set_section(sections, "Notes", f"- {today()} {agent_name()}: {a.note.strip()}", append=True)
+        changed.append("note")
+    if not changed:
+        raise TicketError("nothing to edit: give --title, -d, --ac, --check or --note")
+    t.body = join_body(desc, sections)
+    t.save()
+    print(f"{t.id} edited: {', '.join(changed)}")
+
+
+TRAILER_RE = re.compile(r"^(?:Fixes|Closes):\s*(t-[0-9a-f]{4,8})\s*$", re.M | re.I)
+
+
+def cmd_close_from_commits(store, a):
+    rng = a.range
+    if ".." in rng and re.fullmatch(r"0{40}", rng.split("..")[0]):
+        rng = ["-1", rng.split("..")[1]]
+    else:
+        rng = [rng]
+    try:
+        log = subprocess.run(["git", "-C", str(store.repo), "log", "--format=%H%x00%B%x1e", *rng],
+                             capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise TicketError(f"git log failed for {a.range}: {getattr(e, 'stderr', e)}")
+    done = []
+    for entry in log.split("\x1e"):
+        if "\x00" not in entry:
+            continue
+        sha, msg = entry.strip().split("\x00", 1)
+        for tid in TRAILER_RE.findall(msg):
+            t = store.tickets.get(tid.lower())
+            if t and t.status != "closed" and tid not in done:
+                print(close_ticket(store, t, "done", f"Fixed in {sha[:7]}"))
+                done.append(tid)
+    if not done:
+        print("no open tickets named in Fixes:/Closes: trailers")
 
 
 def cmd_reopen(store, a):
@@ -669,7 +774,199 @@ def cmd_check(store, a):
     return 1 if errs else 0
 
 
-HELP = """tickets: file-based tickets in .kitted/tickets/ (closed/ and archive/ hold history; ADRs in docs/adr/).
+# ---------- tickets branch sync ----------
+#
+# With .kitted/tickets.yml containing "branch: tickets", tickets live on that branch
+# instead of the code branch. The CLI keeps a hidden worktree of it in the git
+# directory, fetches and resets it before every change, commits the change, and
+# pushes. A rejected push means another agent changed tickets first: the CLI fetches,
+# re-runs the command against the new state (so a claim taken meanwhile is refused),
+# and pushes again. Agents never run git for tickets themselves.
+
+CONFIG_FILE = Path(".kitted") / "tickets.yml"
+WRITE_COMMANDS = {"create", "claim", "release", "review", "set", "edit", "link", "close",
+                  "reopen", "archive", "close-from-commits"}
+FETCH_EVERY = 30  # seconds between fetches for read-only commands
+ATTEMPTS = 6
+
+
+def git(*args, cwd=None, check=True, env=None):
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, input="",
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+    if check and r.returncode != 0:
+        detail = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else f"exit {r.returncode}"
+        raise TicketError(f"git {args[0]} failed: {detail}")
+    return r
+
+
+def code_repo():
+    try:
+        r = git("rev-parse", "--show-toplevel", check=False)
+    except OSError:
+        return None
+    return Path(r.stdout.strip()) if r.returncode == 0 else None
+
+
+def read_config(repo):
+    cfg = {}
+    f = repo / CONFIG_FILE
+    if f.is_file():
+        for raw in f.read_text(encoding="utf-8").splitlines():
+            if ":" in raw and not raw.lstrip().startswith("#"):
+                k, v = raw.split(":", 1)
+                cfg[k.strip()] = v.split(" #")[0].strip().strip('"')
+    if os.environ.get("KITTED_TICKETS_BRANCH"):
+        cfg["branch"] = os.environ["KITTED_TICKETS_BRANCH"]
+    return cfg
+
+
+class Sync:
+    def __init__(self, repo, branch, remote="origin"):
+        self.repo, self.branch, self.remote = repo, branch, remote
+        common = Path(git("rev-parse", "--git-common-dir", cwd=repo).stdout.strip())
+        self.common = common if common.is_absolute() else (repo / common).resolve()
+        self.path = self.common / "kitted-tickets"
+        self.ref = f"refs/remotes/{remote}/{branch}"
+
+    @contextlib.contextmanager
+    def lock(self):
+        """Serialize agents that share this clone; separate clones are serialized by the push."""
+        try:
+            import fcntl
+        except ImportError:
+            yield
+            return
+        with open(self.common / "kitted-tickets.lock", "w") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
+    def fetch(self):
+        r = git("fetch", "-q", self.remote, f"+refs/heads/{self.branch}:{self.ref}", cwd=self.repo, check=False)
+        if r.returncode == 0:
+            (self.common / "kitted-tickets.fetched").touch()
+        return r.returncode == 0
+
+    def stale(self):
+        stamp = self.common / "kitted-tickets.fetched"
+        return not stamp.exists() or time.time() - stamp.stat().st_mtime > FETCH_EVERY
+
+    def ensure(self):
+        if (self.path / ".git").exists():
+            return
+        if git("rev-parse", "--verify", "-q", self.ref, cwd=self.repo, check=False).returncode != 0 and not self.fetch():
+            raise TicketError(f"no {self.branch} branch on {self.remote} (run init --branch {self.branch}, "
+                              "or check the network)")
+        git("worktree", "prune", cwd=self.repo, check=False)
+        git("worktree", "add", "-q", "--detach", str(self.path), self.ref, cwd=self.repo)
+
+    def reset(self):
+        git("reset", "-q", "--hard", self.ref, cwd=self.path)
+        git("clean", "-qfd", cwd=self.path)
+
+    def identity(self):
+        if git("config", "user.email", cwd=self.repo, check=False).stdout.strip():
+            return []
+        me = agent_name()
+        return ["-c", f"user.name={me}", "-c", f"user.email={me}@kitted.invalid"]
+
+    def commit_push(self, message):
+        git("add", "-A", cwd=self.path)
+        if git("diff", "--cached", "--quiet", cwd=self.path, check=False).returncode == 0:
+            return "unchanged"
+        # --no-verify: the code branch's commit hooks do not apply to ticket files.
+        git(*self.identity(), "commit", "-q", "--no-verify", "-m", message, cwd=self.path)
+        r = git("push", "-q", self.remote, f"HEAD:refs/heads/{self.branch}", cwd=self.path, check=False)
+        if r.returncode == 0:
+            git("update-ref", self.ref, "HEAD", cwd=self.path)
+            return "pushed"
+        err = r.stderr.lower()
+        if any(k in err for k in ("rejected", "non-fast-forward", "fetch first", "cannot lock ref")):
+            return "rejected"
+        detail = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else f"exit {r.returncode}"
+        raise TicketError(f"push to {self.remote}/{self.branch} failed: {detail}")
+
+    def init(self):
+        rc = git("ls-remote", "--exit-code", "--heads", self.remote, self.branch, cwd=self.repo, check=False).returncode
+        if rc == 0:
+            self.fetch()
+            self.ensure()
+            return f"using existing {self.remote}/{self.branch}"
+        if rc != 2:
+            raise TicketError(f"cannot reach {self.remote}")
+        # Build an orphan commit with an empty layout, without touching any checkout.
+        idx = self.common / "kitted-tickets.index"
+        env = {"GIT_INDEX_FILE": str(idx)}
+        blob = git("hash-object", "-w", "--stdin", cwd=self.repo).stdout.strip()
+        for f in ("closed/.gitkeep", "archive/.gitkeep"):
+            git("update-index", "--add", "--cacheinfo", f"100644,{blob},{f}", cwd=self.repo, env=env)
+        tree = git("write-tree", cwd=self.repo, env=env).stdout.strip()
+        idx.unlink(missing_ok=True)
+        commit = git(*self.identity(), "commit-tree", tree, "-m", "tickets: init", cwd=self.repo).stdout.strip()
+        git("push", "-q", self.remote, f"{commit}:refs/heads/{self.branch}", cwd=self.repo)
+        self.fetch()
+        self.ensure()
+        return f"created {self.remote}/{self.branch}"
+
+
+def run_command(store, a):
+    try:
+        return COMMANDS[a.cmd](store, a) or 0
+    except TicketError as e:
+        print(f"tickets: {e}", file=sys.stderr)
+        return 1
+
+
+def commit_message(a, output):
+    tid = getattr(a, "id", "") or (output.split()[0] if output.split() else "")
+    return f"tickets: {a.cmd} {tid} ({agent_name(getattr(a, 'as_', ''))})".replace("  ", " ")
+
+
+def main_synced(a, repo, cfg):
+    try:
+        sync = Sync(repo, cfg["branch"], cfg.get("remote") or "origin")
+        with sync.lock():
+            if a.cmd == "init":
+                print(sync.init())
+                return 0
+            sync.ensure()
+            if a.cmd not in WRITE_COMMANDS:
+                offline = sync.stale() and not sync.fetch()
+                sync.reset()
+                code = run_command(Store(sync.path, repo), a)
+                if offline:
+                    print(f"tickets: could not reach {sync.remote}; showing tickets as of the last sync", file=sys.stderr)
+                return code
+            for attempt in range(ATTEMPTS):
+                if not sync.fetch():
+                    raise TicketError(f"cannot fetch {sync.remote}/{sync.branch}; ticket changes need the remote")
+                sync.reset()
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = run_command(Store(sync.path, repo), a)
+                if code == 0:
+                    result = sync.commit_push(commit_message(a, out.getvalue()))
+                    if result == "rejected":
+                        time.sleep(random.uniform(0.1, 0.4) * (attempt + 1))
+                        continue
+                else:
+                    sync.reset()
+                sys.stdout.write(out.getvalue())
+                sys.stderr.write(err.getvalue())
+                return code
+            sync.reset()
+            raise TicketError(f"gave up after {ATTEMPTS} attempts: {sync.remote}/{sync.branch} kept changing")
+    except TicketError as e:
+        print(f"tickets: {e}", file=sys.stderr)
+        return 1
+
+
+# ---------- CLI ----------
+
+HELP = """tickets: file-based tickets (closed/ and archive/ hold history; ADRs in docs/adr/).
+Stored in .kitted/tickets/, or on a tickets branch when .kitted/tickets.yml sets one (synced on every change).
   next [--limit 5]                    in-progress tickets, then ready ones by priority
   ls [--status S] [--tag T] [--all]
   search <terms...> [--history]       one line per ticket; --history adds closed, archive, ADRs
@@ -677,12 +974,15 @@ HELP = """tickets: file-based tickets in .kitted/tickets/ (closed/ and archive/ 
   create "title" [-d text] [--ac "criterion"]... [-p 1-4] [-t task|bug|feature|chore]
          [--tags a,b] [--parent ID] [--blocked-by ID] [--relates-to ID] [--decision NNNN] [--force]
                                       prints related tickets and ADRs instead of creating (exit 2) unless --force
-  claim <id> [--as NAME] | release <id>
+  claim <id> [--as NAME] | release <id> | review <id> [--link URL]
+  edit <id> [--title T] [-d TEXT] [--ac C]... [--check N]... [--note TEXT]
   link <id> blocked_by|parent|relates_to|supersedes|decisions <target> [--remove]
-  set <id> key=value...               title, priority, type, tags, or a custom field
+  set <id> key=value...               priority, type, tags, or a custom field
   close <id> [--resolution done|wontfix|duplicate|superseded] [--reason TEXT] [--by ID]
-  reopen <id> [--reason TEXT] | archive [--older-than 90] | check | init
-Commit trailers: Refs: <id> / Fixes: <id> (show lists matching commits).
+  reopen <id> [--reason TEXT] | archive [--older-than 90] | check
+  close-from-commits <from>..<to>     close tickets named in Fixes:/Closes: trailers (CI)
+  init [--branch tickets [--remote origin]]
+Commit trailers: Refs: <id> / Fixes: <id>.
 """
 
 
@@ -690,7 +990,9 @@ def build_parser():
     p = argparse.ArgumentParser(prog="tickets", add_help=False)
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("help")
-    sub.add_parser("init")
+    s = sub.add_parser("init")
+    s.add_argument("--branch", default="")
+    s.add_argument("--remote", default="origin")
     c = sub.add_parser("create")
     c.add_argument("title")
     c.add_argument("-d", "--description", default="")
@@ -722,6 +1024,17 @@ def build_parser():
     s.add_argument("--as", dest="as_", default="")
     s.add_argument("--force", action="store_true")
     sub.add_parser("release").add_argument("id")
+    s = sub.add_parser("review")
+    s.add_argument("id")
+    s.add_argument("--link", default="")
+    s.add_argument("--as", dest="as_", default="")
+    s = sub.add_parser("edit")
+    s.add_argument("id")
+    s.add_argument("--title", default="")
+    s.add_argument("-d", "--description", default=None)
+    s.add_argument("--ac", action="append", default=[])
+    s.add_argument("--check", action="append", type=int, default=[])
+    s.add_argument("--note", default="")
     s = sub.add_parser("set")
     s.add_argument("id")
     s.add_argument("pairs", nargs="+")
@@ -742,13 +1055,25 @@ def build_parser():
     s.add_argument("--older-than", type=int, default=90)
     s = sub.add_parser("check")
     s.add_argument("--limit", type=int, default=30)
+    sub.add_parser("close-from-commits").add_argument("range")
     return p
 
 
 COMMANDS = {"init": cmd_init, "create": cmd_create, "ls": cmd_ls, "next": cmd_next,
             "search": cmd_search, "show": cmd_show, "claim": cmd_claim, "release": cmd_release,
-            "set": cmd_set, "link": cmd_link, "close": cmd_close, "reopen": cmd_reopen,
-            "archive": cmd_archive, "check": cmd_check}
+            "review": cmd_review, "edit": cmd_edit, "set": cmd_set, "link": cmd_link,
+            "close": cmd_close, "reopen": cmd_reopen, "archive": cmd_archive, "check": cmd_check,
+            "close-from-commits": cmd_close_from_commits}
+
+
+def write_config(repo, branch, remote):
+    f = repo / CONFIG_FILE
+    if f.exists():
+        return False
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"# Tickets live on this branch; the tickets CLI syncs it on every change.\n"
+                 f"branch: {branch}\nremote: {remote}\n", encoding="utf-8")
+    return True
 
 
 def main(argv=None, root=None):
@@ -760,15 +1085,23 @@ def main(argv=None, root=None):
         a = build_parser().parse_args(argv)
     except SystemExit as e:
         return int(e.code or 1)
+    if root is None and not os.environ.get("KITTED_TICKETS_DIR"):
+        repo = code_repo()
+        cfg = read_config(repo) if repo else {}
+        if a.cmd == "init" and a.branch:
+            if not repo:
+                print("tickets: init --branch must run inside a git repository", file=sys.stderr)
+                return 1
+            if write_config(repo, a.branch, a.remote):
+                print(f"wrote {CONFIG_FILE}; commit it on your main branch")
+            cfg = read_config(repo)
+        if cfg.get("branch"):
+            return main_synced(a, repo, cfg)
     store = Store(root)
     if a.cmd != "init" and not store.root.is_dir():
         print(f"tickets: no {store.root}; run init", file=sys.stderr)
         return 1
-    try:
-        return COMMANDS[a.cmd](store, a) or 0
-    except TicketError as e:
-        print(f"tickets: {e}", file=sys.stderr)
-        return 1
+    return run_command(store, a)
 
 
 if __name__ == "__main__":
