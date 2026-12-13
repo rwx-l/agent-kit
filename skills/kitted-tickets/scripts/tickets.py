@@ -16,10 +16,12 @@ Exit codes: 0 ok, 1 error, 2 `new` found related tickets or decisions,
 
 import argparse
 import datetime as dt
+import functools
 import math
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -32,9 +34,40 @@ CAP = 20
 STATUSES = ("open", "in_progress", "in_review")
 RESOLUTIONS = ("done", "wontfix", "duplicate", "superseded")
 DECISION_DIRS = ("docs/adr", "docs/decisions", "adr")
-STOPWORDS = set(
-    "a an and are as at be by for from in into is it of on or the this that to "
-    "with when add make use fix update new should".split()
+# Words too common to tell tickets apart when searching.
+STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "in",
+        "into",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "the",
+        "this",
+        "that",
+        "to",
+        "with",
+        "when",
+        "add",
+        "make",
+        "use",
+        "fix",
+        "update",
+        "new",
+        "should",
+    }
 )
 
 README = f"""# Tickets
@@ -63,8 +96,20 @@ def warn(msg):
 # --- git -------------------------------------------------------------------
 
 
+@functools.cache
+def git_path():
+    path = shutil.which("git")
+    if path is None:
+        raise Fail("git is not installed or not on PATH")
+    return path
+
+
 def git(*args, cwd=None, check=True, stdin=None):
-    p = subprocess.run(["git", *args], cwd=cwd, input=stdin, capture_output=True, text=True)
+    # check=False here: the return code is inspected below so the error can
+    # name the git subcommand that failed.
+    p = subprocess.run(
+        [git_path(), *args], cwd=cwd, input=stdin, capture_output=True, text=True, check=False
+    )
     if check and p.returncode:
         detail = (p.stderr or p.stdout).strip().splitlines()
         raise Fail(f"git {args[0]} failed: {detail[-1] if detail else p.returncode}")
@@ -223,7 +268,7 @@ def save(root, d, message, attempts=4):
 # flat subset of YAML (key: value, inline [a, b] lists, block "- item"
 # lists) so it needs no library and agents can edit it by hand.
 
-FRONT = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
+FRONT = re.compile(r"\A---\n(.*?)\n---\n?", re.DOTALL)
 
 
 def parse_value(v):
@@ -299,7 +344,7 @@ class Ticket:
         self.text = path.read_text()
         self.meta, self.body = parse(self.text)
         self.id = self.meta.get("id") or path.stem
-        heading = re.search(r"^# +(.+)$", self.body, re.M)
+        heading = re.search(r"^# +(.+)$", self.body, re.MULTILINE)
         self.title = heading.group(1).strip() if heading else self.id
 
     def get(self, key, default=""):
@@ -409,7 +454,7 @@ def decisions(root):
         folder = root / rel
         for p in sorted(folder.glob("*.md")) if folder.is_dir() else []:
             text = p.read_text(errors="replace")
-            heading = re.search(r"^# +(.+)$", text, re.M)
+            heading = re.search(r"^# +(.+)$", text, re.MULTILINE)
             yield p.relative_to(root), (heading.group(1) if heading else p.stem), text
 
 
@@ -448,7 +493,7 @@ def matches(root, d, terms, strict=False):
 # --- commands --------------------------------------------------------------
 
 
-def cmd_init(root, args):
+def cmd_init(root, _args):
     if not remote_has_branch(root):
         # Build the first commit with plumbing so the code checkout's
         # branch, index and files are never touched.
@@ -461,7 +506,7 @@ def cmd_init(root, args):
     print(f"tickets checkout at {d.relative_to(root)}/")
 
 
-def cmd_sync(root, args):
+def cmd_sync(root, _args):
     d = refresh(root, write=False)
     print(
         f"{DIRNAME}/ in sync with {UPSTREAM}" if not dirty(d) else f"{DIRNAME}/ has unsaved edits"
