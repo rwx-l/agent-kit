@@ -110,5 +110,70 @@ class AgentsTest(Agents):
             self.assertEqual(sh("git", "branch", "--show-current", cwd=repo).strip(), "main")
 
 
+class SyncTest(Agents):
+    def test_init_leaves_code_checkout_alone(self):
+        self.run_t(self.a, "init")
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=self.a), "")
+        self.assertEqual(sh("git", "branch", "--show-current", cwd=self.a).strip(), "main")
+        self.assertTrue((self.a / ".tickets/README.md").exists())
+        # A second clone picks up the existing branch instead of creating one.
+        self.assertIn("checkout at .tickets/", self.run_t(self.b, "init"))
+
+    def test_saved_edits_reach_other_agents(self):
+        self.start()
+        self.write(self.a, "t-0001.md", "hello\n")
+        self.run_t(self.a, "save", "-m", "add")
+        self.run_t(self.b, "sync")
+        self.assertEqual((self.b / ".tickets/t-0001.md").read_text(), "hello\n")
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=self.a), "")
+
+    def test_edits_to_different_files_merge(self):
+        self.start()
+        self.write(self.a, "t-0001.md", "from alice\n")
+        self.write(self.b, "t-0002.md", "from bob\n")
+        self.run_t(self.a, "save", "-m", "alice")
+        self.run_t(self.b, "save", "-m", "bob")  # behind: rebased, then pushed
+        self.run_t(self.a, "sync")
+        self.assertTrue((self.a / ".tickets/t-0002.md").exists())
+        self.assertTrue((self.b / ".tickets/t-0001.md").exists())
+
+    def test_same_file_edit_is_refused(self):
+        self.start()
+        self.write(self.a, "t-0001.md", "first\n")
+        self.run_t(self.a, "save", "-m", "add")
+        self.run_t(self.b, "sync")
+        self.write(self.a, "t-0001.md", "alice\n")
+        self.run_t(self.a, "save", "-m", "alice")
+        self.write(self.b, "t-0001.md", "bob\n")
+        out = self.run_t(self.b, "save", "-m", "bob", code=3)
+        self.assertIn("Not saved", out)
+        self.assertIn("+bob", out)  # the lost change is shown
+        self.assertEqual((self.b / ".tickets/t-0001.md").read_text(), "alice\n")
+
+    def test_push_race_is_retried_or_refused(self):
+        self.start()
+        self.write(self.a, "shared.md", "first\n")
+        self.run_t(self.a, "save", "-m", "add")
+        self.run_t(self.b, "sync")
+        # Alice pushes another file in the gap between Bob's fetch and push.
+        self.pre_push_race(self.b, "echo alice > .tickets/a.md && " + self.tickets_cmd("save", "-m", "a"))
+        self.write(self.b, "b.md", "bob\n")
+        self.run_t(self.b, "save", "-m", "b")
+        self.assertTrue((self.b / ".tickets/a.md").exists())
+        # Same file: Bob loses and nothing of his is pushed.
+        self.pre_push_race(self.b, "echo alice > .tickets/shared.md && " + self.tickets_cmd("save", "-m", "s"))
+        self.write(self.b, "shared.md", "bob\n")
+        self.run_t(self.b, "save", "-m", "s", code=3)
+        self.run_t(self.a, "sync")
+        self.assertEqual((self.a / ".tickets/shared.md").read_text(), "alice\n")
+
+    def test_sync_works_offline_but_save_does_not(self):
+        self.start()
+        self.remote.rename(self.remote.with_suffix(".gone"))
+        self.assertIn("cannot reach the remote", self.run_t(self.a, "sync"))
+        self.write(self.a, "t-0001.md", "x\n")
+        self.assertIn("cannot fetch", self.run_t(self.a, "save", "-m", "x", code=1))
+
+
 if __name__ == "__main__":
     unittest.main()
