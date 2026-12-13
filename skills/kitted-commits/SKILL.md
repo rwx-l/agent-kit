@@ -1,5 +1,5 @@
 ---
-name: reviewable-commits
+name: kitted-commits
 description: Commit work in well-scoped steps with short, concise messages that a junior developer can review, understand and push back on. Use whenever committing, scoping commits for a task, or writing commit messages. Never changes the code being written.
 ---
 
