@@ -1,0 +1,123 @@
+---
+name: kitted-python
+description: Write, test and review Python 3.15 that is plain, strictly typed and free of AI slop, in projects or single-file scripts. Use whenever writing, changing, testing or reviewing Python code.
+---
+
+# Python
+
+Code a junior developer can read, tests a reviewer can trust, and no AI slop:
+nothing that looks thorough but adds nothing.
+
+`<skill-dir>` is the folder holding this file.
+
+## Setup
+
+- **Python 3.15** for everything.
+- **Tools:** uv 0.13.2 or newer (older uv can't install 3.15), Ruff, and the
+  ty type checker. Shared strict settings are in `assets/ruff.toml` and
+  `assets/ty.toml`.
+- **A project** (has or needs a `pyproject.toml`): read
+  [references/projects.md](references/projects.md).
+- **A single-file script:** read
+  [references/scripts.md](references/scripts.md).
+
+## Done means checked
+
+Before saying work is done, run the format, lint, type and test checks from
+the reference file, and report what they printed. Never call a failing check
+passing, and never say a check "should pass" without running it.
+
+## Never weaken a check to pass it
+
+A failing check is information about the code. Fix the code, not the check.
+Without the user's explicit OK, never:
+
+- edit Ruff, ty, pytest or CI settings to relax anything
+- add `# noqa`, `# ty: ignore`, `# type: ignore`, `cast()` or `Any` to
+  silence an error
+- skip, xfail, delete or loosen a test, or change an expected value
+- catch an exception only to stop a failure showing
+
+If a rule seems wrong in a specific place, stop and tell the user which rule,
+where, and why. If they agree, suppress that one rule on that one line, with
+the reason: `# noqa: S603  # fixed argv, no user input`.
+
+When an existing test fails because behaviour changed on purpose, say so in
+your reply: which test, the old expectation, the new one, and who asked for
+the change.
+
+## No AI slop
+
+Every line must earn its place.
+
+- **No narrating comments.** `# loop over users`, or a docstring "Gets the
+  user" on `get_user`. A comment says what the code can't: why, a constraint,
+  a trap, what is deliberately not handled.
+- **No defending against the impossible.** No `isinstance` checks on typed
+  arguments, no `try` around code that can't raise, no `None` checks on values
+  that can't be `None`. The types say what can happen; ty checks them.
+- **No hiding errors.** Catch only exceptions you can handle, by name. No
+  default value that turns a failure into a wrong answer. No `except: pass`.
+  Failing loudly beats carrying on in a bad state.
+- **No speculative design.** No class, base class, factory, registry, option,
+  flag or parameter until a second real use needs it. A function is enough.
+- **No reinventing.** Check the standard library first (`pathlib`,
+  `itertools`, `functools`, `dataclasses`, `enum`, `tomllib`). No new
+  dependency without asking.
+- **No padding.** No compatibility code for versions that never shipped, no
+  unused parameters "for later", no duplicate helpers, no logging every step,
+  no TODO placeholders.
+- **No invented APIs.** If unsure a function or argument exists, check by
+  running it or reading the installed source before using it.
+- **Sized to the problem.** If the fix is three lines, don't write thirty.
+
+## Code
+
+- Annotate every function signature. No `Any`; if a type is hard to write,
+  that usually means the design is unclear.
+- Small functions with plain names. Data in `@dataclass(frozen=True)` or plain
+  tuples and dicts, not ad hoc classes.
+- Raise built-in exceptions with a message saying what was wrong and the
+  value. Add a custom exception only when callers handle it differently.
+- Imports at the top of the module. For slow imports that only some code paths
+  need, use `lazy import x` there instead of importing inside a function.
+- Paths with `pathlib`, times timezone-aware. Ruff enforces both.
+
+## Tests
+
+Tests are the evidence that the code works. A reviewer must be able to tell
+from a test alone what it protects and what it doesn't. Every test gets a
+docstring in this shape:
+
+```python
+def test_discount_rounds_down():
+    """A discount that lands on a fraction of a cent rounds down.
+
+    Why: rounding up would charge more than the advertised price.
+    Covers: 15% off 999 cents (849.15) gives 849.
+    Not covered: negative prices; the function does not check them.
+    """
+    assert apply_discount(999, 15) == 849
+```
+
+- **First line:** the behaviour, stated as a fact. Not "Test that...".
+- **Why:** what goes wrong, and for whom, if this breaks.
+- **Covers:** the exact cases checked.
+- **Not covered:** nearby cases this test doesn't check, and where they are
+  tested if anywhere. Never leave it out; write "nothing nearby" if that is
+  true.
+- Inside the test, comment setup a reader wouldn't understand at a glance:
+  why this value, why this fake.
+
+How to test:
+
+- Test behaviour through the public interface, not private helpers or how
+  many times something was called.
+- Don't mock the code under test. Fake only what you don't own and can't run
+  in a test: network, clock, randomness, paid services. Use pytest's
+  `tmp_path` for files instead of mocking them.
+- One behaviour per test. Use `@pytest.mark.parametrize` for more cases of
+  the same behaviour.
+- Assert exact values, not just "truthy" or "didn't raise".
+- A test must be able to fail. When fixing a bug, write the test first and
+  see it fail.
