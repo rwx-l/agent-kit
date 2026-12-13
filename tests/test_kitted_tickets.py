@@ -4,6 +4,7 @@ Each git test builds a bare remote and two clones (two agents) in a temp
 dir. Run: python3 -m unittest discover tests
 """
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -16,6 +17,13 @@ SCRIPT = Path(__file__).resolve().parents[1] / "skills/kitted-tickets/scripts/ti
 
 def sh(*args, cwd):
     return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("tickets", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Agents(unittest.TestCase):
@@ -163,6 +171,65 @@ class SyncTest(Agents):
         self.assertIn("cannot reach the remote", self.run_t(self.a, "sync"))
         self.write(self.a, "t-0001.md", "x\n")
         self.assertIn("cannot fetch", self.run_t(self.a, "save", "-m", "x", code=1))
+
+
+class FileFormatTest(unittest.TestCase):
+    def setUp(self):
+        self.t = load_module()
+
+    def test_parse_inline_and_block_lists(self):
+        meta, body = self.t.parse(
+            "---\nid: t-1\ntags: [a, 'b']\nblocked_by:\n  - t-2\n  - t-3\n"
+            'reason: "x: y"\n---\n# Title\n'
+        )
+        self.assertEqual(meta["tags"], ["a", "b"])
+        self.assertEqual(meta["blocked_by"], ["t-2", "t-3"])
+        self.assertEqual(meta["reason"], "x: y")
+        self.assertEqual(body, "# Title\n")
+
+    def test_set_fields_changes_adds_and_removes(self):
+        text = "---\nid: t-1\nstatus: open\nblocked_by:\n  - t-2\n---\n# T\n"
+        out = self.t.set_fields(text, {"status": "closed", "blocked_by": None, "reason": "a: b"})
+        meta, body = self.t.parse(out)
+        self.assertEqual(meta, {"id": "t-1", "status": "closed", "reason": "a: b"})
+        self.assertEqual(body, "# T\n")
+        self.assertNotIn("t-2", out)
+
+
+class ReadTest(Agents):
+    def test_next_offers_ready_tickets_by_priority(self):
+        self.start()
+        self.make(self.a, "t-0001", "Create schema", priority="2")
+        self.make(self.a, "t-0002", "Backfill data", priority="1", blocked_by="[t-0001]")
+        self.make(self.a, "t-0003", "Write docs", priority="1")
+        self.make(self.a, "t-0004", "Taken", status="in_progress", assignee="bob")
+        out = self.run_t(self.b, "next").splitlines()
+        self.assertEqual(out[0], "yours  t-0004  in_progress  p3  Taken @bob")
+        self.assertTrue(out[1].startswith("t-0003"))
+        self.assertTrue(out[2].startswith("t-0001"))
+        self.assertNotIn("t-0002", "\n".join(out))
+        self.assertIn("(blocked by t-0001)", self.run_t(self.b, "ls"))
+
+    def test_ls_filters_and_history(self):
+        self.start()
+        self.make(self.a, "t-0001", "Open one", tags="[ui]")
+        self.make(self.a, "t-0002", "Old one", place="closed/", resolution="wontfix",
+                  reason="not our problem")
+        out = self.run_t(self.a, "ls", "--tag", "ui")
+        self.assertIn("t-0001", out)
+        self.assertNotIn("t-0002", self.run_t(self.a, "ls"))
+        self.assertIn("t-0002  closed:wontfix  Old one — not our problem",
+                      self.run_t(self.a, "ls", "--history"))
+
+    def test_show_lists_what_links_here(self):
+        self.start()
+        self.make(self.a, "t-0001", "Epic")
+        self.make(self.a, "t-0002", "Child", parent="t-0001", blocked_by="[t-0003]")
+        self.make(self.a, "t-0003", "Blocker")
+        out = self.run_t(self.a, "show", "t-0001")
+        self.assertIn("# file: .tickets/t-0001.md", out)
+        self.assertIn("Children:\n  t-0002", out)
+        self.assertIn("Blocks:\n  t-0002", self.run_t(self.a, "show", "t-0003"))
 
 
 if __name__ == "__main__":
