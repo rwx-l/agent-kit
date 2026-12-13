@@ -125,6 +125,12 @@ def tickets() -> ModuleType:
 
 
 def test_agents_start_from_the_same_main(agents: Agents):
+    """Both agent clones start on main with the seeded code.
+
+    Why: every other test assumes this setup; if it breaks, their failures mislead.
+    Covers: app.py present and main checked out in alice's and bob's clones.
+    Not covered: the seeded decision record, which the decision tests rely on.
+    """
     for repo in (agents.a, agents.b):
         assert (repo / "app.py").exists()
         assert sh("git", "branch", "--show-current", cwd=repo).strip() == "main"
@@ -134,6 +140,14 @@ def test_agents_start_from_the_same_main(agents: Agents):
 
 
 def test_init_leaves_code_checkout_alone(agents: Agents):
+    """init creates the tickets checkout without touching the code checkout.
+
+    Why: agents run init in the middle of code work; a switched branch or stray files would
+    disrupt it.
+    Covers: clean git status and still on main after init, README in .tickets/, a second clone
+    reusing the existing branch.
+    Not covered: init when .tickets/ exists but is not a checkout, which is refused.
+    """
     agents.run(agents.a, "init")
     assert sh("git", "status", "--porcelain", cwd=agents.a) == ""
     assert sh("git", "branch", "--show-current", cwd=agents.a).strip() == "main"
@@ -143,6 +157,12 @@ def test_init_leaves_code_checkout_alone(agents: Agents):
 
 
 def test_saved_edits_reach_other_agents(agents: Agents):
+    """A saved edit in one clone appears in another after sync.
+
+    Why: parallel agents rely on seeing each other's claims and notes.
+    Covers: alice's new file reaching bob, and alice's code checkout staying clean.
+    Not covered: conflicting edits (test_same_file_edit_is_refused).
+    """
     agents.start()
     agents.write(agents.a, "t-0001.md", "hello\n")
     agents.run(agents.a, "save", "-m", "add")
@@ -152,6 +172,13 @@ def test_saved_edits_reach_other_agents(agents: Agents):
 
 
 def test_edits_to_different_files_merge(agents: Agents):
+    """Edits to different tickets from two agents both survive.
+
+    Why: agents work on different tickets at once; a later save must not drop an earlier one.
+    Covers: bob saving while behind alice; his change is rebased and both files end up in both
+    clones.
+    Not covered: a push rejected after the fetch (test_push_race_is_retried_or_refused).
+    """
     agents.start()
     agents.write(agents.a, "t-0001.md", "from alice\n")
     agents.write(agents.b, "t-0002.md", "from bob\n")
@@ -163,6 +190,14 @@ def test_edits_to_different_files_merge(agents: Agents):
 
 
 def test_same_file_edit_is_refused(agents: Agents):
+    """A save that conflicts with a newer change to the same file is refused.
+
+    Why: silently overwriting would let two agents both think they own a ticket.
+    Covers: exit code 3, "Not saved", the lost change printed, and the file reset to the
+    winner's version.
+    Not covered: the same conflict arriving between fetch and push
+    (test_push_race_is_retried_or_refused).
+    """
     agents.start()
     agents.write(agents.a, "t-0001.md", "first\n")
     agents.run(agents.a, "save", "-m", "add")
@@ -177,6 +212,14 @@ def test_same_file_edit_is_refused(agents: Agents):
 
 
 def test_push_race_is_retried_or_refused(agents: Agents):
+    """A push rejected because another agent pushed first is retried, or refused on conflict.
+
+    Why: the gap between fetch and push is where real races happen, and the other sync tests
+    never reach it.
+    Covers: a pre-push hook makes alice push first; bob's change to a different file is rebased
+    and retried; his change to the same file exits 3 and alice's version stays.
+    Not covered: giving up after repeated races, which needs a hook that races every time.
+    """
     agents.start()
     agents.write(agents.a, "shared.md", "first\n")
     agents.run(agents.a, "save", "-m", "add")
@@ -199,6 +242,13 @@ def test_push_race_is_retried_or_refused(agents: Agents):
 
 
 def test_sync_works_offline_but_save_does_not(agents: Agents):
+    """Reads work offline with a warning; saves fail.
+
+    Why: an offline agent must still read tickets, but must never believe a change was shared
+    when it wasn't.
+    Covers: sync warning "cannot reach the remote"; save exiting 1 with "cannot fetch".
+    Not covered: the remote going away halfway through a save.
+    """
     agents.start()
     agents.remote.rename(agents.remote.with_suffix(".gone"))
     assert "cannot reach the remote" in agents.run(agents.a, "sync")
@@ -210,6 +260,14 @@ def test_sync_works_offline_but_save_does_not(agents: Agents):
 
 
 def test_parse_inline_and_block_lists(tickets: ModuleType):
+    """Front matter accepts inline lists, block lists and quoted values.
+
+    Why: people and agents hand-edit tickets in both list styles; misreading one would drop
+    links such as blocked_by.
+    Covers: an inline [a, 'b'] list, a '- item' block list, a quoted value containing ': ', and
+    the body after the front matter.
+    Not covered: nested YAML and multi-line strings, which the format does not support.
+    """
     meta, body = tickets.parse(
         "---\nid: t-1\ntags: [a, 'b']\nblocked_by:\n  - t-2\n  - t-3\n"
         'reason: "x: y"\n---\n# Title\n'
@@ -221,6 +279,13 @@ def test_parse_inline_and_block_lists(tickets: ModuleType):
 
 
 def test_set_fields_changes_adds_and_removes(tickets: ModuleType):
+    """set_fields changes, adds and removes keys and leaves the body alone.
+
+    Why: every command writes tickets through it; a slip would corrupt hand-edited files.
+    Covers: changing status, removing a block list with its items, adding a value that needs
+    quoting.
+    Not covered: that untouched lines keep their order; the comparison here ignores order.
+    """
     text = "---\nid: t-1\nstatus: open\nblocked_by:\n  - t-2\n---\n# T\n"
     out = tickets.set_fields(text, {"status": "closed", "blocked_by": None, "reason": "a: b"})
     meta, body = tickets.parse(out)
@@ -230,6 +295,13 @@ def test_set_fields_changes_adds_and_removes(tickets: ModuleType):
 
 
 def test_folder_decides_place_and_status(tickets: ModuleType, tmp_path: Path):
+    """A ticket's folder decides whether it is closed, whatever its front matter says.
+
+    Why: a ticket moved to closed/ by hand, or half-updated, must not come back as open work.
+    Covers: open and closed folders, a stale 'status: open' in closed/, README.md skipped, and
+    find by id.
+    Not covered: archive/, which load reads the same way as closed/.
+    """
     (tmp_path / "closed").mkdir()
     (tmp_path / "t-0001.md").write_text("---\nid: t-0001\nstatus: in_progress\n---\n# Open\n")
     (tmp_path / "closed/t-0002.md").write_text("---\nid: t-0002\nstatus: open\n---\n# Done\n")
@@ -245,6 +317,13 @@ def test_folder_decides_place_and_status(tickets: ModuleType, tmp_path: Path):
 
 
 def test_next_offers_ready_tickets_by_priority(agents: Agents):
+    """next lists your claimed tickets first, then ready tickets by priority.
+
+    Why: this is how agents choose work; blocked or misordered tickets waste their time.
+    Covers: your in_progress ticket first, priority 1 before 2, a blocked ticket hidden, and its
+    blocker shown by ls.
+    Not covered: tickets claimed by someone else (test_set_review_and_release).
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "Create schema", priority="2")
     agents.make(agents.a, "t-0002", "Backfill data", priority="1", blocked_by="[t-0001]")
@@ -259,6 +338,13 @@ def test_next_offers_ready_tickets_by_priority(agents: Agents):
 
 
 def test_ls_filters_and_history(agents: Agents):
+    """ls filters by tag and hides closed tickets unless asked for history.
+
+    Why: agents ask narrow questions; closed tickets in a normal listing look like open work.
+    Covers: --tag, a closed ticket hidden by default, and shown with its resolution and reason
+    under --history.
+    Not covered: --status and --all.
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "Open one", tags="[ui]")
     agents.make(
@@ -277,6 +363,13 @@ def test_ls_filters_and_history(agents: Agents):
 
 
 def test_show_lists_what_links_here(agents: Agents):
+    """show works out the links stored on other tickets.
+
+    Why: links are stored on one side only; without this an agent cannot see what a ticket
+    blocks or contains.
+    Covers: Children from parent, Blocks from blocked_by, and the file path line.
+    Not covered: "Mentioned by", for ids written in other tickets' text.
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "Epic")
     agents.make(agents.a, "t-0002", "Child", parent="t-0001", blocked_by="[t-0003]")
@@ -288,6 +381,12 @@ def test_show_lists_what_links_here(agents: Agents):
 
 
 def test_output_is_capped(agents: Agents):
+    """ls prints at most 20 tickets, then a count of the rest.
+
+    Why: long listings fill an agent's context and cost tokens.
+    Covers: 25 open tickets giving 20 lines plus "+5 more".
+    Not covered: --all, which lifts the cap.
+    """
     agents.start()
     for i in range(25):
         agents.write(agents.a, f"t-{i:04}.md", f"---\nid: t-{i:04}\n---\n# Ticket {i}\n")
@@ -301,6 +400,13 @@ def test_output_is_capped(agents: Agents):
 
 
 def test_claim_race_has_one_winner(agents: Agents):
+    """When two agents claim the same ticket, the second claim is refused.
+
+    Why: two agents on one ticket waste work and produce conflicting changes.
+    Covers: bob's stale hand-made claim exiting 3 and showing his lost change, the ticket
+    staying alice's, and a fresh claim by bob refused.
+    Not covered: the race between fetch and push (test_push_race_is_retried_or_refused).
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "Fix login redirect")
     agents.run(agents.b, "sync")
@@ -315,6 +421,12 @@ def test_claim_race_has_one_winner(agents: Agents):
 
 
 def test_claim_refuses_blocked_tickets(agents: Agents):
+    """claim refuses a ticket whose blockers are still open, unless forced.
+
+    Why: starting blocked work means building on something that doesn't exist yet.
+    Covers: the refusal naming the blocker, and --force overriding it.
+    Not covered: blockers that no longer exist, which do not block.
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "First")
     agents.make(agents.a, "t-0002", "Second", blocked_by="[t-0001]")
@@ -323,6 +435,13 @@ def test_claim_refuses_blocked_tickets(agents: Agents):
 
 
 def test_set_review_and_release(agents: Agents):
+    """In review keeps a ticket out of next; setting it back to open releases it.
+
+    Why: a ticket in review is still someone's; a released one must be free for anyone.
+    Covers: in_review hidden from another agent's next but still listed as yours, an invalid
+    status refused, and status=open removing the assignee.
+    Not covered: setting list fields such as blocked_by.
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "Ship billing page")
     agents.run(agents.a, "claim", "t-0001")
@@ -338,6 +457,14 @@ def test_set_review_and_release(agents: Agents):
 
 
 def test_close_rules_and_reopen(agents: Agents):
+    """Closing needs a reason unless done, duplicates need --by, and reopen undoes a close.
+
+    Why: the reason is what a later agent finds when the idea comes back; a rejection without
+    one teaches nothing.
+    Covers: wontfix without a reason refused, duplicate without --by refused, a valid duplicate
+    moved to closed/ and listed with its reason, and reopen restoring the status with a note.
+    Not covered: superseded, which follows the same rule as duplicate.
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "Cache user lookups")
     agents.make(agents.a, "t-0002", "Memoise user lookups")
@@ -356,6 +483,12 @@ def test_close_rules_and_reopen(agents: Agents):
 
 
 def test_closing_a_blocker_frees_what_it_blocks(agents: Agents):
+    """Closing a ticket makes the tickets it blocked ready.
+
+    Why: otherwise finished work would keep blocking the next step.
+    Covers: the blocked ticket absent from next, then present once its blocker closes.
+    Not covered: a ticket with several blockers, where all must close.
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "First")
     agents.make(agents.a, "t-0002", "Second", blocked_by="[t-0001]")
@@ -365,6 +498,12 @@ def test_closing_a_blocker_frees_what_it_blocks(agents: Agents):
 
 
 def test_archive_moves_old_closed_tickets(agents: Agents):
+    """archive moves only closed tickets older than 90 days.
+
+    Why: closed/ must stay small enough to search without losing recent history.
+    Covers: a ticket closed in 2020 moved to archive/, and one closed today left in closed/.
+    Not covered: --days, and searching archived tickets.
+    """
     agents.start()
     agents.make(
         agents.a, "t-0001", "Old thing", place="closed/", resolution="done", closed="2020-01-01"
@@ -380,6 +519,12 @@ def test_archive_moves_old_closed_tickets(agents: Agents):
 
 
 def test_new_tickets_reach_other_agents(agents: Agents):
+    """new creates a ticket another agent can pick up.
+
+    Why: creating work only helps if other agents see it.
+    Covers: priority and acceptance criteria written, and the ticket shown in bob's next.
+    Not covered: --blocked-by, --parent and the other link options.
+    """
     agents.start()
     out = agents.run(agents.a, "new", "Export reports as CSV", "-p", "1", "--ac", "works")
     tid = out.split()[0]
@@ -388,6 +533,14 @@ def test_new_tickets_reach_other_agents(agents: Agents):
 
 
 def test_new_checks_history_and_decisions(agents: Agents):
+    """new refuses when a closed ticket or a decision record looks related, unless forced.
+
+    Why: rejected ideas come back; this is where an agent learns they were already decided.
+    Covers: a wontfix ticket shown with its reason, an ADR in docs/adr, --force creating anyway,
+    and unrelated work not blocked.
+    Not covered: related open tickets (same check, other folder), and how loose the matching is
+    beyond these examples.
+    """
     agents.start()
     agents.make(
         agents.a,
@@ -408,6 +561,12 @@ def test_new_checks_history_and_decisions(agents: Agents):
 
 
 def test_search_hides_closed_without_history(agents: Agents):
+    """search hides closed tickets unless --history is given.
+
+    Why: a search for current work should not be cluttered by finished tickets.
+    Covers: an open match shown, a closed match hidden, then shown with --history.
+    Not covered: archived tickets and decision records in search results.
+    """
     agents.start()
     agents.make(agents.a, "t-0001", "Invoice export", place="closed/", resolution="done")
     agents.make(agents.a, "t-0002", "Invoice emails")
