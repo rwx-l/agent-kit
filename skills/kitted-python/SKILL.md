@@ -1,6 +1,6 @@
 ---
 name: kitted-python
-description: Write, test and review Python 3.15 that is plain, strictly typed and free of AI slop, in projects or single-file scripts. Use whenever writing, changing, testing or reviewing Python code.
+description: The rules for writing Python 3.15 code and tests that are plain, strictly typed, reviewable and free of AI slop. Use whenever writing, changing, testing or reviewing Python code, in a project or a single-file script.
 ---
 
 # Python
@@ -8,24 +8,14 @@ description: Write, test and review Python 3.15 that is plain, strictly typed an
 Code a junior developer can read, tests a reviewer can trust, and no AI slop:
 nothing that looks thorough but adds nothing.
 
-`<skill-dir>` is the folder holding this file.
-
-## Setup
-
-- **Python 3.15** for everything.
-- **Tools:** uv 0.13.2 or newer (older uv can't install 3.15), Ruff, and the
-  ty type checker. Shared strict settings are in `assets/ruff.toml` and
-  `assets/ty.toml`.
-- **A project** (has or needs a `pyproject.toml`): read
-  [references/projects.md](references/projects.md).
-- **A single-file script:** read
-  [references/scripts.md](references/scripts.md).
+These rules hold for every piece of Python, whatever its setup. Write new
+code for Python 3.15.
 
 ## Done means checked
 
-Before saying work is done, run the format, lint, type and test checks from
-the reference file, and report what they printed. Never call a failing check
-passing, and never say a check "should pass" without running it.
+Before saying work is done, run the code's format, lint, type and test
+checks, and report what they printed. Never call a failing check passing,
+and never say a check "should pass" without running it.
 
 ## Never weaken a check to pass it
 
