@@ -56,7 +56,9 @@ points. Everywhere else, return values or use `logging`.
 Instructions can be ignored; these can't. Suggest them to the user once, when
 setting up a project:
 
-- CI runs the four checks above on every push.
+- CI runs `ruff format --check .`, `ruff check .`, `ty check` and `pytest` on
+  every push.
 - `main` is protected: agents push branches, never `main`.
 - Changes to `ruff.toml`, `ty.toml`, `pyproject.toml` and CI files need the
-  user's review (on GitHub: a `CODEOWNERS` file plus branch protection).
+  user's review, using the git host's branch protection and required-reviewer
+  settings.
