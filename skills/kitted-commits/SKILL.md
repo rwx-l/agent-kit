@@ -41,6 +41,10 @@ so it isn't buried in bulk.
   formatting or typo fix gets its own commit). Don't split a coherent change.
 - **Every commit builds and passes tests.** Order the work so each commit is a
   working state.
+- **New code is not one idea.** When writing a new file or feature, build it
+  in layers (data model, then the risky core, then what sits on top) and
+  commit each layer once it works and has tests, so the part that needs the
+  most scrutiny arrives on its own.
 - **Mechanical before meaningful.** Plumbing, renames and moves with no
   behaviour change go first, and say "no behaviour change" in the message.
 - **Tests travel with what they test.** Never one big "add tests" commit.
