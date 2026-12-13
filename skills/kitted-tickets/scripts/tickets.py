@@ -11,6 +11,7 @@ Exit codes: 0 ok, 1 error, 3 someone else changed the same ticket first
 """
 
 import argparse
+import datetime as dt
 import os
 import re
 import subprocess
@@ -370,6 +371,10 @@ def me(args):
     return name
 
 
+def today():
+    return dt.date.today().isoformat()
+
+
 # --- commands --------------------------------------------------------------
 
 
@@ -457,6 +462,47 @@ def cmd_show(root, args):
             capped(["  " + line(x) for x in items])
 
 
+def cmd_claim(root, args):
+    # refresh(write=True) pulls first, and save() refuses if another agent
+    # claimed in the meantime, so two agents never both hold a ticket.
+    d = refresh(root, write=True)
+    t = find(d, args.id)
+    who = me(args)
+    if t.place != "open":
+        raise Fail(f"{t.id} is closed; reopen it first")
+    owner = t.get("assignee")
+    if t.status != "open" and owner and owner != who and not args.force:
+        raise Fail(f"{t.id} is {t.status} by {owner} since {t.get('claimed', '?')}")
+    b = blockers(t, {x.id: x for x in load(d)})
+    if b and not args.force:
+        raise Fail(f"{t.id} is blocked by {', '.join(b)}")
+    t.update(status="in_progress", assignee=who, claimed=today())
+    save(root, d, f"Claim {t.id}")
+    print(line(t))
+
+
+def cmd_set(root, args):
+    d = refresh(root, write=True)
+    t = find(d, args.id)
+    fields = {}
+    for pair in args.pairs:
+        key, eq, value = pair.partition("=")
+        if not eq or not key or key == "id":
+            raise Fail(f"expected key=value, got '{pair}'")
+        if key == "status" and value not in STATUSES:
+            raise Fail(f"status must be one of {', '.join(STATUSES)}; use close to close")
+        if value.startswith("[") or key in ("tags", "blocked_by", "relates_to", "decisions"):
+            value = parse_value(value) if value.startswith("[") else [v for v in value.split(",") if v]
+        fields[key] = value or None
+    if fields.get("status") == "open":
+        # Back to open releases the claim.
+        fields.setdefault("assignee", None)
+        fields.setdefault("claimed", None)
+    t.update(**fields)
+    save(root, d, f"Update {t.id}: {', '.join(fields)}")
+    print(line(t))
+
+
 def parser():
     p = argparse.ArgumentParser(prog="tickets", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -483,6 +529,15 @@ def parser():
 
     s = add("show", cmd_show, "print a ticket and what links to it")
     s.add_argument("id")
+
+    s = add("claim", cmd_claim, "mark a ticket in_progress under your name")
+    s.add_argument("id")
+    s.add_argument("--as", dest="as_")
+    s.add_argument("--force", action="store_true")
+
+    s = add("set", cmd_set, "set front-matter fields: key=value (empty value removes)")
+    s.add_argument("id")
+    s.add_argument("pairs", nargs="+")
     return p
 
 

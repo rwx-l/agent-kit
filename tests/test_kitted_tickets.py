@@ -261,5 +261,38 @@ class ReadTest(Agents):
         self.assertEqual(out[-1], "+5 more")
 
 
+class ClaimTest(Agents):
+    def test_claim_race_has_one_winner(self):
+        self.start()
+        self.make(self.a, "t-0001", "Fix login redirect")
+        self.run_t(self.b, "sync")
+        self.run_t(self.a, "claim", "t-0001")
+        # Bob claims by hand from the stale state, as a racing agent would.
+        path = self.b / ".tickets/t-0001.md"
+        path.write_text(path.read_text().replace("status: open", "status: in_progress\nassignee: bob"))
+        out = self.run_t(self.b, "save", "-m", "claim", code=3)
+        self.assertIn("assignee: bob", out)
+        self.assertIn("@alice", self.run_t(self.b, "ls"))
+        self.assertIn("in_progress by alice", self.run_t(self.b, "claim", "t-0001", code=1))
+
+    def test_claim_refuses_blocked_tickets(self):
+        self.start()
+        self.make(self.a, "t-0001", "First")
+        self.make(self.a, "t-0002", "Second", blocked_by="[t-0001]")
+        self.assertIn("blocked by t-0001", self.run_t(self.a, "claim", "t-0002", code=1))
+        self.run_t(self.a, "claim", "t-0002", "--force")
+
+    def test_set_review_and_release(self):
+        self.start()
+        self.make(self.a, "t-0001", "Ship billing page")
+        self.run_t(self.a, "claim", "t-0001")
+        self.run_t(self.a, "set", "t-0001", "status=in_review", "pr=https://example.com/pr/1")
+        self.assertNotIn("t-0001", self.run_t(self.b, "next"))
+        self.assertIn("yours", self.run_t(self.a, "next"))
+        self.run_t(self.a, "set", "t-0001", "status=bogus", code=1)
+        self.run_t(self.a, "set", "t-0001", "status=open")
+        self.assertNotIn("assignee", (self.a / ".tickets/t-0001.md").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
