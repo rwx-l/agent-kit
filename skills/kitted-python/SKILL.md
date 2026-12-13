@@ -75,29 +75,46 @@ Every line must earn its place.
 
 ## Tests
 
-Tests are the evidence that the code works. A reviewer must be able to tell
-from a test alone what it protects and what it doesn't. Every test gets a
-docstring in this shape:
+Tests are the evidence that the code works. From the comments alone, without
+decoding the test code, a reviewer must be able to tell why each test exists,
+what it does, what it proves and what it leaves out.
+
+Every test file opens with a docstring: what it tests, the shared setup, and
+what isn't tested anywhere in the file.
+
+```python
+"""Tests for pricing.py.
+
+Setup: prices are plain integers in cents; no fixtures.
+Not tested here: currency conversion (test_fx.py) and tax, which has no tests.
+"""
+```
+
+Every test gets a docstring in this shape:
 
 ```python
 def test_discount_rounds_down():
     """A discount that lands on a fraction of a cent rounds down.
 
     Why: rounding up would charge more than the advertised price.
-    Covers: 15% off 999 cents (849.15) gives 849.
+    How: takes 15% off 999 cents, which is 849.15 before rounding.
+    Covers: the result is 849, not 850.
     Not covered: negative prices; the function does not check them.
     """
     assert apply_discount(999, 15) == 849
 ```
 
 - **First line:** the behaviour, stated as a fact. Not "Test that...".
-- **Why:** what goes wrong, and for whom, if this breaks.
-- **Covers:** the exact cases checked.
+- **Why:** what needed testing: what goes wrong, and for whom, if this breaks.
+- **How:** what the test does: the setup, the action, and any fake or trick
+  it relies on (a hook that forces a race, a clock fixed to one time).
+- **Covers:** exactly what the assertions prove.
 - **Not covered:** nearby cases this test doesn't check, and where they are
   tested if anywhere. Never leave it out; write "nothing nearby" if that is
   true.
-- Inside the test, comment setup a reader wouldn't understand at a glance:
-  why this value, why this fake.
+- In a test longer than a few lines, put a one-line comment before each step
+  saying what it sets up or proves, and comment any value or fake a reader
+  wouldn't understand at a glance.
 
 How to test:
 
