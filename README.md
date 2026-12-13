@@ -102,6 +102,7 @@ python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 python kit/skills/kitted-guardrail-checks/scripts/test_check.py
 python kit/skills/kitted-guardrail-checks/scripts/test_validate_pack.py
+python kit/skills/kitted-tickets/scripts/test_tk.py
 python scripts/build_release.py v0.2.0
 ```
 

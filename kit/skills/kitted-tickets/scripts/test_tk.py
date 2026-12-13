@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Self-check for tk.py. Run: python3 kit/skills/kitted-tickets/scripts/test_tk.py"""
+
+import contextlib
+import importlib.util
+import io
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("tk", os.path.join(os.path.dirname(__file__), "tk.py"))
+assert spec and spec.loader
+tk = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tk)
+
+repo = Path(tempfile.mkdtemp())
+root = repo / ".tickets"
+git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+subprocess.run(["git", "init", "-q", str(repo)], check=True)
+
+
+def run(*argv, agent="agent-a"):
+    os.environ["TK_AGENT"] = agent
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = tk.main(list(argv), root=root)
+    return code, out.getvalue() + err.getvalue()
+
+
+def ok(*argv, **kw):
+    code, out = run(*argv, **kw)
+    assert code == 0, (argv, code, out)
+    return out.strip()
+
+
+ok("init")
+assert (root / "closed").is_dir() and (root / "archive").is_dir()
+(repo / "docs/adr").mkdir(parents=True)
+(repo / "docs/adr/0001-gateway-rate-limits.md").write_text(
+    "# ADR 0001: Enforce rate limits at the gateway\n\nWe rejected per-agent limits in the runner.\n")
+
+# Create, with acceptance criteria and a forward link only.
+schema = ok("create", "Write runner config schema", "-d", "Define runner.yaml", "--ac", "Validated in CI", "-p", "1")
+retry = ok("create", "Add retry budget to agent runner", "--blocked-by", schema, "--tags", "runner")
+assert tk.ID_RE.fullmatch(schema) and tk.ID_RE.fullmatch(retry)
+text = (root / f"{schema}.md").read_text()
+assert "- [ ] Validated in CI" in text and "blocked_by" not in text  # reverse link is never stored
+assert f"blocked_by: [{schema}]" in (root / f"{retry}.md").read_text()
+
+# Create refuses when related tickets or ADRs exist, and shows them in one line each.
+code, out = run("create", "Add rate limiting to agent runner")
+assert code == 2, out
+assert retry in out and "adr-0001" in out and len(out.splitlines()) <= 5, out
+limit = ok("create", "Add rate limiting to agent runner", "--force", "--decision", "0001",
+           "-d", f"Interacts with {retry}.")
+
+# next: only unblocked open tickets, priority first, capped.
+nxt = ok("next")
+assert nxt.splitlines()[0].startswith(schema) and retry not in nxt, nxt
+code, out = run("next", "--limit", "1")
+assert "+1 more" in out, out
+
+# Claims are leases: another agent cannot take a live claim, but can take an expired one.
+ok("claim", schema)
+code, out = run("claim", schema, agent="agent-b")
+assert code == 1 and "claimed by agent-a" in out, out
+t = tk.load(root / f"{schema}.md")
+t.meta["claimed_at"] = "2020-01-01T00:00:00Z"
+t.save()
+ok("claim", schema, agent="agent-b")
+assert "claimed_by: agent-b" in (root / f"{schema}.md").read_text()
+code, out = run("claim", retry)
+assert code == 1 and "blocked" in out, out
+
+# show computes backlinks: blocks, referenced by (body mention), decisions, commits.
+(repo / "x.txt").write_text("x")
+subprocess.run(["git", "-C", str(repo), "add", "x.txt"], check=True)
+subprocess.run(["git", "-C", str(repo), "commit", "-qm", f"feat: schema\n\nRefs: {schema}"], check=True, env=git_env)
+show = ok("show", schema)
+assert "Blocks:" in show and retry in show.split("Blocks:")[1], show
+assert "feat: schema" in show, show
+show = ok("show", retry)
+assert "Referenced by:" in show and limit in show, show
+assert "Blocked by:" in show
+assert "adr-0001" in ok("show", limit)
+
+# Cycles are refused.
+code, out = run("link", schema, "blocked_by", retry)
+assert code == 1 and "cycle" in out, out
+
+# Close moves the file, reports what it unblocked, and requires a reason for non-done closes.
+out = ok("close", schema)
+assert "now unblocked: " + retry in out and (root / "closed" / f"{schema}.md").exists()
+code, out = run("close", limit, "--resolution", "wontfix")
+assert code == 1 and "--reason" in out
+ok("close", limit, "--resolution", "wontfix", "--reason", "Gateway enforces limits")
+code, out = run("close", retry, "--resolution", "superseded", "--reason", "x")
+assert code == 1 and "--by" in out
+
+# Search: active only by default; --history adds closed tickets and ADRs, one line each.
+assert "no matches" in ok("search", "rate")
+hist = ok("search", "rate", "--history")
+assert limit in hist and "wontfix" in hist and "Gateway enforces limits" in hist and "adr-0001" in hist, hist
+assert retry in ok("search", "budget")
+
+# ls hides closed tickets unless --all.
+assert schema not in ok("ls") and schema in ok("ls", "--all")
+
+# Reopen moves the ticket back; archive moves old closed tickets out of closed/.
+ok("reopen", limit, "--reason", "Gateway limits proved too coarse")
+assert (root / f"{limit}.md").exists() and "resolution" not in (root / f"{limit}.md").read_text()
+t = tk.load(root / "closed" / f"{schema}.md")
+t.meta["closed"] = "2020-01-01"
+t.save()
+assert "archived 1" in ok("archive", "--older-than", "30")
+assert (root / "archive" / f"{schema}.md").exists()
+assert schema in ok("search", "schema", "--history")  # archive stays searchable
+
+# set edits plain fields only.
+ok("set", retry, "priority=3", "tags=runner,infra")
+assert "priority: 3" in (root / f"{retry}.md").read_text()
+code, out = run("set", retry, "priority=12")
+assert code == 1
+code, out = run("set", retry, "status=closed")
+assert code == 1 and "tk claim/close/reopen/link" in out
+
+# check reports broken references and misplaced files.
+assert ok("check").endswith("ok")
+(root / "t-dead.md").write_text("---\nid: t-dead\nstatus: open\nblocked_by: [t-0000]\n---\n# Broken\n")
+code, out = run("check")
+assert code == 1 and "missing t-0000" in out, out
+
+# Frontmatter round-trips values that need quoting.
+t = tk.load(root / f"{retry}.md")
+t.meta["reason"] = 'Needs "quotes": and colons'
+t.save()
+assert tk.load(root / f"{retry}.md").meta["reason"] == 'Needs "quotes": and colons'
+
+print("test_tk: ok")
