@@ -1,0 +1,23 @@
+# Ruff settings for kitted-python-project. Copy this file to the project root.
+line-length = 100
+target-version = "py315"
+src = ["src"]
+
+[lint]
+extend-select = [
+    "I", "UP", "B", "SIM", "C4", "RET", "PIE", "PTH", "DTZ", "G",
+    "A", "ARG", "BLE", "S", "PGH", "RUF", "TRY", "T20",
+    "PLC0415", "C901",
+    "ERA",  # commented-out code
+    "T10",  # leftover debugger calls
+    "PT",   # pytest misuse
+    "ANN",  # missing annotations and Any; ty does not report these
+]
+
+[lint.per-file-ignores]
+# assert is how pytest checks; fixtures can look unused; tests return None.
+"**/tests/**" = ["S101", "ARG", "ANN201"]
+"**/test_*.py" = ["S101", "ARG", "ANN201"]
+# print is the output of a command-line entry point, not debugging.
+"**/__main__.py" = ["T201"]
+"**/cli.py" = ["T201"]
