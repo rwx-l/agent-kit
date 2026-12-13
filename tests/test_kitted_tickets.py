@@ -294,5 +294,41 @@ class ClaimTest(Agents):
         self.assertNotIn("assignee", (self.a / ".tickets/t-0001.md").read_text())
 
 
+class CloseTest(Agents):
+    def test_close_rules_and_reopen(self):
+        self.start()
+        self.make(self.a, "t-0001", "Cache user lookups")
+        self.make(self.a, "t-0002", "Memoise user lookups")
+        self.run_t(self.a, "close", "t-0002", "wontfix", code=1)
+        self.run_t(self.a, "close", "t-0002", "duplicate", "--reason", "same work", code=1)
+        self.run_t(self.a, "close", "t-0002", "duplicate", "--reason", "same work", "--by", "t-0001")
+        self.assertTrue((self.a / ".tickets/closed/t-0002.md").exists())
+        self.assertIn("closed:duplicate  Memoise user lookups — same work (by t-0001)",
+                      self.run_t(self.b, "ls", "--history"))
+        self.run_t(self.a, "reopen", "t-0002", "--reason", "different cache layer")
+        text = (self.a / ".tickets/t-0002.md").read_text()
+        self.assertIn("status: open", text)
+        self.assertNotIn("resolution", text)
+        self.assertIn("Reopened", text)
+
+    def test_closing_a_blocker_frees_what_it_blocks(self):
+        self.start()
+        self.make(self.a, "t-0001", "First")
+        self.make(self.a, "t-0002", "Second", blocked_by="[t-0001]")
+        self.assertNotIn("t-0002", self.run_t(self.a, "next"))
+        self.run_t(self.a, "close", "t-0001")
+        self.assertIn("t-0002", self.run_t(self.a, "next"))
+
+    def test_archive_moves_old_closed_tickets(self):
+        self.start()
+        self.make(self.a, "t-0001", "Old thing", place="closed/", resolution="done",
+                  closed="2020-01-01")
+        self.make(self.a, "t-0002", "Recent thing")
+        self.run_t(self.a, "close", "t-0002")
+        self.assertIn("archived 1", self.run_t(self.a, "archive"))
+        self.assertTrue((self.a / ".tickets/archive/t-0001.md").exists())
+        self.assertTrue((self.a / ".tickets/closed/t-0002.md").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

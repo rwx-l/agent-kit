@@ -24,6 +24,7 @@ UPSTREAM = f"{REMOTE}/{BRANCH}"
 DIRNAME = ".tickets"
 CAP = 20
 STATUSES = ("open", "in_progress", "in_review")
+RESOLUTIONS = ("done", "wontfix", "duplicate", "superseded")
 
 README = f"""# Tickets
 
@@ -331,6 +332,14 @@ def find(d, tid):
     raise Fail(f"no ticket {tid}")
 
 
+def move(d, t, place):
+    folder = d if place == "open" else d / place
+    folder.mkdir(exist_ok=True)
+    target = folder / t.path.name
+    t.path.rename(target)
+    t.path, t.place = target, place
+
+
 def blockers(t, by_id):
     """Ids in t's blocked_by that are still open."""
     return [b for b in t.ids("blocked_by") if b in by_id and by_id[b].place == "open"]
@@ -503,6 +512,51 @@ def cmd_set(root, args):
     print(line(t))
 
 
+def cmd_close(root, args):
+    d = refresh(root, write=True)
+    t = find(d, args.id)
+    if t.place != "open":
+        raise Fail(f"{t.id} is already closed")
+    # The reason is the record future agents find when the idea comes back.
+    if args.resolution != "done" and not args.reason:
+        raise Fail(f"--reason is required for {args.resolution}")
+    if args.resolution in ("duplicate", "superseded") and not args.by:
+        raise Fail(f"--by <id> is required for {args.resolution}")
+    if args.by:
+        find(d, args.by)
+    t.update(
+        status="closed", resolution=args.resolution, reason=args.reason,
+        by=args.by, closed=today(),
+    )
+    move(d, t, "closed")
+    save(root, d, f"Close {t.id} as {args.resolution}")
+    print(line(t))
+
+
+def cmd_reopen(root, args):
+    d = refresh(root, write=True)
+    t = find(d, args.id)
+    if t.place == "open":
+        raise Fail(f"{t.id} is not closed")
+    note = f"\nReopened {today()}: {' '.join(args.reason.split())}\n"
+    t.update(status="open", resolution=None, reason=None, by=None, closed=None,
+             assignee=None, claimed=None)
+    t.path.write_text(t.text.rstrip("\n") + "\n" + note)
+    move(d, t, "open")
+    save(root, d, f"Reopen {t.id}")
+    print(line(Ticket(t.path, "open")))
+
+
+def cmd_archive(root, args):
+    d = refresh(root, write=True)
+    cutoff = (dt.date.today() - dt.timedelta(days=args.days)).isoformat()
+    old = [t for t in load(d, ("closed",)) if t.get("closed", today()) < cutoff]
+    for t in old:
+        move(d, t, "archive")
+    save(root, d, f"Archive {len(old)} closed tickets")
+    print(f"archived {len(old)}")
+
+
 def parser():
     p = argparse.ArgumentParser(prog="tickets", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -538,6 +592,19 @@ def parser():
     s = add("set", cmd_set, "set front-matter fields: key=value (empty value removes)")
     s.add_argument("id")
     s.add_argument("pairs", nargs="+")
+
+    s = add("close", cmd_close, "close with a resolution and reason")
+    s.add_argument("id")
+    s.add_argument("resolution", nargs="?", choices=RESOLUTIONS, default="done")
+    s.add_argument("--reason")
+    s.add_argument("--by", help="the ticket this duplicates or is superseded by")
+
+    s = add("reopen", cmd_reopen, "bring a closed or archived ticket back")
+    s.add_argument("id")
+    s.add_argument("--reason", required=True)
+
+    s = add("archive", cmd_archive, "move old closed tickets to archive/")
+    s.add_argument("--days", type=int, default=90)
     return p
 
 
