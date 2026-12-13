@@ -47,52 +47,6 @@ standard library isn't enough.
   stderr.
 - Exit non-zero on failure, with a message saying what was wrong and the
   value. A short message in `raise` is fine; it is what the user reads.
-- Don't pass `encoding="utf-8"` to `open()` and friends. Python 3.15 uses
-  UTF-8 by default everywhere, so it is padding.
-
-## Arguments and paths
-
-- Parse arguments with `argparse`, never `sys.argv[1]`. A missing argument
-  then gets a usage message instead of an `IndexError`, and `--help` works.
-- Paths the user gives are relative to where they run the script. Files the
-  script ships with are relative to the script: `Path(__file__).parent`.
-  Mixing them up gives a script that only works from its own folder.
-
-## Changing files and data
-
-- A script that deletes, moves or overwrites shows what it would do, and
-  only does it when given `--apply`.
-- Write files atomically, so a crash never leaves a half-written file:
-
-  ```python
-  tmp = path.with_name(path.name + ".tmp")
-  tmp.write_text(text)
-  tmp.replace(path)
-  ```
-
-- Make it safe to run twice. If it fails halfway and is run again, it skips
-  what is already done instead of repeating it or failing.
-
-## Network and secrets
-
-- Every network call has a timeout, or one stalled server hangs the script
-  forever. Ruff flags `requests` calls without one; `urllib.request.urlopen`
-  has no default and nothing flags it; `httpx` defaults to 5 seconds.
-- Secrets come from environment variables. Never write them in the script,
-  print them, or take them as arguments, which show up in process lists and
-  shell history. Ruff flags some hard-coded ones (`S105`).
-
-## Calling other programs
-
-Pass `subprocess.run` a list, never `shell=True`, and find the program with
-`shutil.which` so it runs by full path. Ruff's `S603` flags every such call
-anyway; mark each one with why it is safe:
-
-```python
-subprocess.run([git, "status"], check=True)  # noqa: S603  # argument list, no shell
-```
-
-This is the only suppression this skill allows without asking the user.
 
 ## What to check
 

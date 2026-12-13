@@ -30,7 +30,10 @@ Without the user's explicit OK, never:
 
 If a rule seems wrong in a specific place, stop and tell the user which rule,
 where, and why. If they agree, suppress that one rule on that one line, with
-the reason: `# noqa: S603  # fixed argv, no user input`.
+the reason: `# noqa: S324  # md5 as a cache key, not for security`.
+
+The one standing exception is `S603` on `subprocess` calls, described under
+"Other programs, network and secrets".
 
 When an existing test fails because behaviour changed on purpose, say so in
 your reply: which test, the old expectation, the new one, and who asked for
@@ -72,6 +75,49 @@ Every line must earn its place.
 - Imports at the top of the module. For slow imports that only some code paths
   need, use `lazy import x` there instead of importing inside a function.
 - Paths with `pathlib`, times timezone-aware. Ruff enforces both.
+
+## Files
+
+- Don't pass `encoding="utf-8"` to `open()` and friends. Python 3.15 uses
+  UTF-8 by default everywhere, so it is padding.
+- Paths the user gives are relative to where they run the program. Files that
+  ship with the code are found relative to the code, never the current
+  directory: `Path(__file__).parent` in a single file,
+  `importlib.resources.files(<package>)` in a package.
+- Write files atomically, so a crash never leaves a half-written file:
+
+  ```python
+  tmp = path.with_name(path.name + ".tmp")
+  tmp.write_text(text)
+  tmp.replace(path)
+  ```
+
+## Command-line tools
+
+- Parse arguments with `argparse`, never `sys.argv[1]`. A missing argument
+  then gets a usage message instead of an `IndexError`, and `--help` works.
+- A command that deletes, moves or overwrites shows what it would do, and
+  only does it when given `--apply`.
+- Make it safe to run twice. If it fails halfway and is run again, it skips
+  what is already done instead of repeating it or failing.
+
+## Other programs, network and secrets
+
+- Pass `subprocess.run` a list, never `shell=True`, and find the program with
+  `shutil.which` so it runs by full path. Ruff's `S603` flags every such call
+  anyway; mark each one with why it is safe. This is the one suppression
+  allowed without asking:
+
+  ```python
+  subprocess.run([git, "status"], check=True)  # noqa: S603  # argument list, no shell
+  ```
+
+- Every network call has a timeout, or one stalled server hangs the program
+  forever. Ruff flags `requests` calls without one; `urllib.request.urlopen`
+  has no default and nothing flags it; `httpx` defaults to 5 seconds.
+- Secrets come from environment variables. Never write them in the code,
+  print them, or take them as arguments, which show up in process lists and
+  shell history. Ruff flags some hard-coded ones (`S105`).
 
 ## Tests
 
