@@ -1,0 +1,12 @@
+# Every rule is an error, including rules that are warnings or off by
+# default, such as blanket `ty: ignore` comments.
+[environment]
+python-version = "3.15"
+
+[rules]
+all = "error"
+# These flag Any that comes from the standard library's own type stubs (for
+# example re.Match.group); a script can't fix that without padding.
+unsound-assignment = "ignore"
+unsound-return = "ignore"
+unsound-yield = "ignore"
