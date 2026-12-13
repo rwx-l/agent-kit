@@ -1,7 +1,0 @@
-# {{PROJECT_NAME}}
-
-{{CONTEXT_DESCRIPTION}}
-
-## Language
-
-{{TERMS}}
