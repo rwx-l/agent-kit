@@ -33,9 +33,9 @@ Commit as you go, at checkpoints, not all at the end:
 
 ## How to scope commits
 
-A ticket is usually one PR made of a few commits. Scope commits by how much
-scrutiny each part needs, not by size: give the risky logic its own commits
-so it isn't buried in bulk.
+A ticket is usually one pull or merge request made of a few commits. Scope
+commits by how much scrutiny each part needs, not by size: give the risky
+logic its own commits so it isn't buried in bulk.
 
 - **One idea per commit.** Keep unrelated changes apart (a drive-by
   formatting or typo fix gets its own commit). Don't split a coherent change.
@@ -76,9 +76,9 @@ is not).
 - **API and reference docs** (endpoints, config, flags): the commit that
   changes the API.
 - **Guides and READMEs** covering a whole feature: their own commit at the end
-  of the sequence, in the same PR.
+  of the sequence, in the same pull or merge request.
 - **Design docs and ADRs:** before the code, as the first commit or, better,
-  a PR agreed first.
+  in a pull or merge request agreed first.
 - **Changelog:** follow the repo's convention.
 
 If the reason behind code will matter to the next person editing it, put it in
@@ -87,15 +87,16 @@ changing a line.
 
 ## Messages
 
-A commit is not an issue or a PR. Keep it short.
+A commit is not an issue or a pull or merge request. Keep it short.
 
 - **Subject:** imperative mood, ideally ≤ 50 characters, hard cap 72, no
   trailing period. Say what the commit does in plain words.
 - **Body:** optional. Add one only when the *why* of the change isn't obvious
   from the subject and diff, and keep it to a few lines. Wrap at 72
   characters.
-- Leave out what belongs in a PR or issue: test plans, checklists,
-  file-by-file walkthroughs, background essays, lists of alternatives.
+- Leave out what belongs in an issue or a pull or merge request: test plans,
+  checklists, file-by-file walkthroughs, background essays, lists of
+  alternatives.
 - Plain language. No jargon a junior wouldn't know, no filler
   ("This commit...", "Various improvements").
 - Follow the repo's existing convention if it has one
