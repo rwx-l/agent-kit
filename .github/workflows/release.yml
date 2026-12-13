@@ -24,7 +24,7 @@ jobs:
       # See README.md for the known upstream limitation.
       - run: python kit/skills/kitted-guardrail-checks/scripts/test_check.py
       - run: python kit/skills/kitted-guardrail-checks/scripts/test_validate_pack.py
-      - run: python kit/skills/kitted-tickets/scripts/test_tk.py
+      - run: python kit/skills/kitted-tickets/scripts/test_tickets.py
       - name: Select release version
         id: version
         env:

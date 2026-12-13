@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-check for tk.py. Run: python3 kit/skills/kitted-tickets/scripts/test_tk.py"""
+"""Self-check for tickets.py. Run: python3 kit/skills/kitted-tickets/scripts/test_tickets.py"""
 
 import contextlib
 import importlib.util
@@ -9,23 +9,23 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("tk", os.path.join(os.path.dirname(__file__), "tk.py"))
+spec = importlib.util.spec_from_file_location("tickets", os.path.join(os.path.dirname(__file__), "tickets.py"))
 assert spec and spec.loader
-tk = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(tk)
+cli = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cli)
 
 repo = Path(tempfile.mkdtemp())
-root = repo / ".tickets"
+root = repo / ".kitted" / "tickets"
 git_env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 subprocess.run(["git", "init", "-q", str(repo)], check=True)
 
 
 def run(*argv, agent="agent-a"):
-    os.environ["TK_AGENT"] = agent
+    os.environ["KITTED_AGENT"] = agent
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = tk.main(list(argv), root=root)
+        code = cli.main(list(argv), root=root)
     return code, out.getvalue() + err.getvalue()
 
 
@@ -44,7 +44,7 @@ assert (root / "closed").is_dir() and (root / "archive").is_dir()
 # Create, with acceptance criteria and a forward link only.
 schema = ok("create", "Write runner config schema", "-d", "Define runner.yaml", "--ac", "Validated in CI", "-p", "1")
 retry = ok("create", "Add retry budget to agent runner", "--blocked-by", schema, "--tags", "runner")
-assert tk.ID_RE.fullmatch(schema) and tk.ID_RE.fullmatch(retry)
+assert cli.ID_RE.fullmatch(schema) and cli.ID_RE.fullmatch(retry)
 text = (root / f"{schema}.md").read_text()
 assert "- [ ] Validated in CI" in text and "blocked_by" not in text  # reverse link is never stored
 assert f"blocked_by: [{schema}]" in (root / f"{retry}.md").read_text()
@@ -66,7 +66,7 @@ assert "+1 more" in out, out
 ok("claim", schema)
 code, out = run("claim", schema, agent="agent-b")
 assert code == 1 and "claimed by agent-a" in out, out
-t = tk.load(root / f"{schema}.md")
+t = cli.load(root / f"{schema}.md")
 t.meta["claimed_at"] = "2020-01-01T00:00:00Z"
 t.save()
 ok("claim", schema, agent="agent-b")
@@ -111,7 +111,7 @@ assert schema not in ok("ls") and schema in ok("ls", "--all")
 # Reopen moves the ticket back; archive moves old closed tickets out of closed/.
 ok("reopen", limit, "--reason", "Gateway limits proved too coarse")
 assert (root / f"{limit}.md").exists() and "resolution" not in (root / f"{limit}.md").read_text()
-t = tk.load(root / "closed" / f"{schema}.md")
+t = cli.load(root / "closed" / f"{schema}.md")
 t.meta["closed"] = "2020-01-01"
 t.save()
 assert "archived 1" in ok("archive", "--older-than", "30")
@@ -124,7 +124,7 @@ assert "priority: 3" in (root / f"{retry}.md").read_text()
 code, out = run("set", retry, "priority=12")
 assert code == 1
 code, out = run("set", retry, "status=closed")
-assert code == 1 and "tk claim/close/reopen/link" in out
+assert code == 1 and "use claim/close/reopen/link" in out
 
 # check reports broken references and misplaced files.
 assert ok("check").endswith("ok")
@@ -133,9 +133,9 @@ code, out = run("check")
 assert code == 1 and "missing t-0000" in out, out
 
 # Frontmatter round-trips values that need quoting.
-t = tk.load(root / f"{retry}.md")
+t = cli.load(root / f"{retry}.md")
 t.meta["reason"] = 'Needs "quotes": and colons'
 t.save()
-assert tk.load(root / f"{retry}.md").meta["reason"] == 'Needs "quotes": and colons'
+assert cli.load(root / f"{retry}.md").meta["reason"] == 'Needs "quotes": and colons'
 
-print("test_tk: ok")
+print("test_tickets: ok")

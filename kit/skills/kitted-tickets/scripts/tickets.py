@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""tk: file-based, git-tracked tickets for coding agents. Python 3.9+ stdlib only.
+"""tickets: file-based, git-tracked tickets for coding agents. Python 3.9+ stdlib only.
 
 Layout (repo root):
-  .tickets/<id>.md          open and in_progress tickets
-  .tickets/closed/<id>.md   closed tickets (done, wontfix, duplicate, superseded)
-  .tickets/archive/<id>.md  closed tickets moved out of everyday history
-  docs/adr/NNNN-*.md        decision records, searched with --history
+  .kitted/tickets/<id>.md          open and in_progress tickets
+  .kitted/tickets/closed/<id>.md   closed tickets (done, wontfix, duplicate, superseded)
+  .kitted/tickets/archive/<id>.md  closed tickets moved out of everyday history
+  docs/adr/NNNN-*.md               decision records, searched with --history
 
 Links are stored on one side only (blocked_by, parent, relates_to, supersedes,
 decisions). Reverse links (blocks, children, referenced by) are computed on read.
@@ -37,30 +37,34 @@ ID_RE = re.compile(r"\b(t-[0-9a-f]{4,8})\b")
 ADR_RE = re.compile(r"^(\d{4})-")
 
 
-class TkError(Exception):
+class TicketError(Exception):
     pass
 
 
 # ---------- files ----------
 
+TICKETS_SUBDIR = Path(".kitted") / "tickets"
+
+
 def tickets_root():
-    env = os.environ.get("TICKETS_DIR")
+    env = os.environ.get("KITTED_TICKETS_DIR")
     if env:
         return Path(env).resolve()
     here = Path.cwd().resolve()
     for d in (here, *here.parents):
-        if (d / ".tickets").is_dir():
-            return d / ".tickets"
+        if (d / TICKETS_SUBDIR).is_dir():
+            return d / TICKETS_SUBDIR
     try:
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
                              text=True, check=True).stdout.strip()
-        return Path(top) / ".tickets"
+        return Path(top) / TICKETS_SUBDIR
     except (OSError, subprocess.CalledProcessError):
-        return here / ".tickets"
+        return here / TICKETS_SUBDIR
 
 
 def repo_root(root):
-    return root.parent
+    """The repository that holds the tickets folder: two levels up from .kitted/tickets."""
+    return root.parent.parent if root.parent.name == ".kitted" else root.parent
 
 
 def parse_value(raw):
@@ -197,8 +201,8 @@ class Store:
         if len(hits) == 1:
             return hits[0]
         if not hits:
-            raise TkError(f"no ticket {ref}")
-        raise TkError(f"ambiguous id {ref}: " + ", ".join(t.id for t in hits[:5]))
+            raise TicketError(f"no ticket {ref}")
+        raise TicketError(f"ambiguous id {ref}: " + ", ".join(t.id for t in hits[:5]))
 
     def place(self, t):
         """Move the ticket file to the folder matching its status."""
@@ -231,7 +235,7 @@ class Store:
 
 def lease_minutes():
     try:
-        return int(os.environ.get("TK_LEASE_MINUTES", LEASE_MINUTES))
+        return int(os.environ.get("KITTED_LEASE_MINUTES", LEASE_MINUTES))
     except ValueError:
         return LEASE_MINUTES
 
@@ -247,8 +251,8 @@ def now_iso():
 def agent_name(explicit=None):
     if explicit:
         return explicit
-    if os.environ.get("TK_AGENT"):
-        return os.environ["TK_AGENT"]
+    if os.environ.get("KITTED_AGENT"):
+        return os.environ["KITTED_AGENT"]
     try:
         name = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True).stdout.strip()
         if name:
@@ -399,20 +403,20 @@ def new_id(store):
 
 def cmd_create(store, a):
     if a.type not in TYPES:
-        raise TkError(f"type must be one of {', '.join(TYPES)}")
+        raise TicketError(f"type must be one of {', '.join(TYPES)}")
     for ref in a.blocked_by + a.relates_to + ([a.parent] if a.parent else []):
         store.get(ref)
     adrs = store.adrs()
     for d in a.decision:
         if f"adr-{d.removeprefix('adr-')}" not in adrs:
-            raise TkError(f"no ADR {d} in {store.adr_dir()}")
+            raise TicketError(f"no ADR {d} in {store.adr_dir()}")
     if not a.force:
         rel = related(store, a.title, a.description or "")
         if rel:
             print("Possible related tickets or decisions:")
             for r in rel:
                 print("  " + r)
-            print("Read them (tk show <id>). Link with --relates-to, or rerun with --force to create anyway.")
+            print("Read them (show <id>). Link with --relates-to, or rerun with --force to create anyway.")
             return 2
     tid = new_id(store)
     body = (a.description or "").strip()
@@ -508,12 +512,12 @@ def cmd_claim(store, a):
     t = store.get(a.id)
     me = agent_name(a.as_)
     if t.status == "closed":
-        raise TkError(f"{t.id} is closed; reopen it first")
+        raise TicketError(f"{t.id} is closed; reopen it first")
     if store.blocked(t) and not a.force:
-        raise TkError(f"{t.id} is blocked by {', '.join(store.blocked(t))} (use --force to claim anyway)")
+        raise TicketError(f"{t.id} is blocked by {', '.join(store.blocked(t))} (use --force to claim anyway)")
     holder = t.meta.get("claimed_by")
     if holder and holder != me and store.lease_active(t) and not a.force:
-        raise TkError(f"{t.id} is claimed by {holder} since {t.meta.get('claimed_at')} (lease {lease_minutes()} min)")
+        raise TicketError(f"{t.id} is claimed by {holder} since {t.meta.get('claimed_at')} (lease {lease_minutes()} min)")
     t.meta.update(status="in_progress", claimed_by=me, claimed_at=now_iso())
     store.place(t)
     print(f"{t.id} claimed by {me}")
@@ -533,14 +537,14 @@ def cmd_set(store, a):
     t = store.get(a.id)
     for pair in a.pairs:
         if "=" not in pair:
-            raise TkError(f"expected key=value, got {pair}")
+            raise TicketError(f"expected key=value, got {pair}")
         k, v = pair.split("=", 1)
         if k in ("id", "status", "closed", "resolution") or k in LINK_FIELDS:
-            raise TkError(f"use tk claim/close/reopen/link to change {k}")
+            raise TicketError(f"use claim/close/reopen/link to change {k}")
         if k == "priority" and v not in ("1", "2", "3", "4"):
-            raise TkError("priority must be 1-4")
+            raise TicketError("priority must be 1-4")
         if k == "type" and v not in TYPES:
-            raise TkError(f"type must be one of {', '.join(TYPES)}")
+            raise TicketError(f"type must be one of {', '.join(TYPES)}")
         if k == "title":
             t.title = v
         else:
@@ -553,18 +557,18 @@ def cmd_link(store, a):
     t = store.get(a.id)
     field = a.field.replace("-", "_")
     if field not in LINK_FIELDS:
-        raise TkError(f"field must be one of {', '.join(LINK_FIELDS)}")
+        raise TicketError(f"field must be one of {', '.join(LINK_FIELDS)}")
     target = a.target
     if field == "decisions":
         target = target.removeprefix("adr-")
         if not a.remove and f"adr-{target}" not in store.adrs():
-            raise TkError(f"no ADR {target} in {store.adr_dir()}")
+            raise TicketError(f"no ADR {target} in {store.adr_dir()}")
     else:
         target = store.get(target).id
         if target == t.id:
-            raise TkError("a ticket cannot link to itself")
+            raise TicketError("a ticket cannot link to itself")
         if not a.remove and field in ("blocked_by", "parent") and reaches(store, target, t.id, field):
-            raise TkError(f"cycle: {target} already depends on {t.id} through {field}")
+            raise TicketError(f"cycle: {target} already depends on {t.id} through {field}")
     if field == "parent":
         t.meta["parent"] = "" if a.remove else target
     else:
@@ -579,9 +583,9 @@ def cmd_close(store, a):
     t = store.get(a.id)
     res = a.resolution
     if res != "done" and not a.reason:
-        raise TkError(f"--reason is required for resolution {res}")
+        raise TicketError(f"--reason is required for resolution {res}")
     if res in ("duplicate", "superseded") and not a.by:
-        raise TkError(f"--by <ticket> is required for resolution {res}")
+        raise TicketError(f"--by <ticket> is required for resolution {res}")
     t.meta.update(status="closed", resolution=res, closed=today())
     if a.reason:
         t.meta["reason"] = a.reason
@@ -632,7 +636,7 @@ def problems(store):
         if t.path.stem != t.id:
             errs.append(f"{t.id}: file name {t.path.name} does not match id")
         if t.status == "closed" and t.bucket == "active":
-            errs.append(f"{t.id}: closed ticket in .tickets/ (run tk close or move it to closed/)")
+            errs.append(f"{t.id}: closed ticket outside closed/ (use close, or move the file)")
         if t.status != "closed" and t.bucket != "active":
             errs.append(f"{t.id}: {t.status} ticket in {t.bucket}/")
         if t.status == "closed":
@@ -665,25 +669,25 @@ def cmd_check(store, a):
     return 1 if errs else 0
 
 
-HELP = """tk: file-based tickets in .tickets/ (closed/ and archive/ hold history; ADRs in docs/adr/).
-  tk next [--limit 5]                 in-progress tickets, then ready ones by priority
-  tk ls [--status S] [--tag T] [--all]
-  tk search <terms...> [--history]    one line per ticket; --history adds closed, archive, ADRs
-  tk show <id>                        ticket plus computed links: blocks, children, referenced by, commits
-  tk create "title" [-d text] [--ac "criterion"]... [-p 1-4] [-t task|bug|feature|chore]
-            [--tags a,b] [--parent ID] [--blocked-by ID] [--relates-to ID] [--decision NNNN] [--force]
+HELP = """tickets: file-based tickets in .kitted/tickets/ (closed/ and archive/ hold history; ADRs in docs/adr/).
+  next [--limit 5]                    in-progress tickets, then ready ones by priority
+  ls [--status S] [--tag T] [--all]
+  search <terms...> [--history]       one line per ticket; --history adds closed, archive, ADRs
+  show <id>                           ticket plus computed links: blocks, children, referenced by, commits
+  create "title" [-d text] [--ac "criterion"]... [-p 1-4] [-t task|bug|feature|chore]
+         [--tags a,b] [--parent ID] [--blocked-by ID] [--relates-to ID] [--decision NNNN] [--force]
                                       prints related tickets and ADRs instead of creating (exit 2) unless --force
-  tk claim <id> [--as NAME] | tk release <id>
-  tk link <id> blocked_by|parent|relates_to|supersedes|decisions <target> [--remove]
-  tk set <id> key=value...            title, priority, type, tags, or a custom field
-  tk close <id> [--resolution done|wontfix|duplicate|superseded] [--reason TEXT] [--by ID]
-  tk reopen <id> [--reason TEXT] | tk archive [--older-than 90] | tk check | tk init
-Commit trailers: Refs: <id> / Fixes: <id> (tk show lists matching commits).
+  claim <id> [--as NAME] | release <id>
+  link <id> blocked_by|parent|relates_to|supersedes|decisions <target> [--remove]
+  set <id> key=value...               title, priority, type, tags, or a custom field
+  close <id> [--resolution done|wontfix|duplicate|superseded] [--reason TEXT] [--by ID]
+  reopen <id> [--reason TEXT] | archive [--older-than 90] | check | init
+Commit trailers: Refs: <id> / Fixes: <id> (show lists matching commits).
 """
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="tk", add_help=False)
+    p = argparse.ArgumentParser(prog="tickets", add_help=False)
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("help")
     sub.add_parser("init")
@@ -758,12 +762,12 @@ def main(argv=None, root=None):
         return int(e.code or 1)
     store = Store(root)
     if a.cmd != "init" and not store.root.is_dir():
-        print(f"tk: no {store.root}; run tk init", file=sys.stderr)
+        print(f"tickets: no {store.root}; run init", file=sys.stderr)
         return 1
     try:
         return COMMANDS[a.cmd](store, a) or 0
-    except TkError as e:
-        print(f"tk: {e}", file=sys.stderr)
+    except TicketError as e:
+        print(f"tickets: {e}", file=sys.stderr)
         return 1
 
 
