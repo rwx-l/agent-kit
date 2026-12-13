@@ -454,8 +454,14 @@ def me(args: argparse.Namespace) -> str:
     return name
 
 
+def utc_today() -> dt.date:
+    # UTC, not local time: agents on different machines (a laptop, a cloud
+    # runner) must agree on what day a ticket was claimed or closed.
+    return dt.datetime.now(dt.UTC).date()
+
+
 def today() -> str:
-    return dt.date.today().isoformat()
+    return utc_today().isoformat()
 
 
 # --- search ----------------------------------------------------------------
@@ -686,7 +692,7 @@ def cmd_reopen(root: Path, args: argparse.Namespace) -> None:
 
 def cmd_archive(root: Path, args: argparse.Namespace) -> None:
     d = refresh(root, write=True)
-    cutoff = (dt.date.today() - dt.timedelta(days=args.days)).isoformat()
+    cutoff = (utc_today() - dt.timedelta(days=args.days)).isoformat()
     old = [t for t in load(d, ("closed",)) if t.get("closed", today()) < cutoff]
     for t in old:
         move(d, t, "archive")
