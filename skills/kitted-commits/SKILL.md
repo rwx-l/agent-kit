@@ -39,6 +39,9 @@ so it isn't buried in bulk.
 
 - **One idea per commit.** Keep unrelated changes apart (a drive-by
   formatting or typo fix gets its own commit). Don't split a coherent change.
+- **Give risky parts their own commit.** A part needs one if it handles auth
+  or permissions, money, deleting or migrating data, concurrency or retries,
+  a public API or file format others rely on, or anything hard to undo.
 - **Every commit builds and passes tests.** Order the work so each commit is a
   working state.
 - **New code is not one idea.** When writing a new file or feature, build it
