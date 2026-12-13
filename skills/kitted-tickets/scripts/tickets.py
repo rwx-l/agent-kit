@@ -64,9 +64,7 @@ def warn(msg):
 
 
 def git(*args, cwd=None, check=True, stdin=None):
-    p = subprocess.run(
-        ["git", *args], cwd=cwd, input=stdin, capture_output=True, text=True
-    )
+    p = subprocess.run(["git", *args], cwd=cwd, input=stdin, capture_output=True, text=True)
     if check and p.returncode:
         detail = (p.stderr or p.stdout).strip().splitlines()
         raise Fail(f"git {args[0]} failed: {detail[-1] if detail else p.returncode}")
@@ -96,9 +94,12 @@ def remote_has_branch(root):
 def fetch(root):
     # Explicit refspec: single-branch clones don't fetch other branches.
     p = git(
-        "fetch", "--quiet", REMOTE,
+        "fetch",
+        "--quiet",
+        REMOTE,
         f"+refs/heads/{BRANCH}:refs/remotes/{UPSTREAM}",
-        cwd=root, check=False,
+        cwd=root,
+        check=False,
     )
     if p.returncode:
         raise Fail(f"cannot fetch '{BRANCH}' from '{REMOTE}'; nothing was saved")
@@ -250,7 +251,7 @@ def parse(text):
         k, _, v = line.partition(":")
         key = k.strip()
         meta[key] = parse_value(v)
-    return meta, text[m.end():]
+    return meta, text[m.end() :]
 
 
 def render_value(v):
@@ -270,7 +271,7 @@ def set_fields(text, fields):
     """
     m = FRONT.match(text)
     lines = m.group(1).splitlines() if m else []
-    body = text[m.end():] if m else text
+    body = text[m.end() :] if m else text
     out, done, skip_list = [], set(), False
     for line in lines:
         key = line.partition(":")[0].strip()
@@ -462,7 +463,9 @@ def cmd_init(root, args):
 
 def cmd_sync(root, args):
     d = refresh(root, write=False)
-    print(f"{DIRNAME}/ in sync with {UPSTREAM}" if not dirty(d) else f"{DIRNAME}/ has unsaved edits")
+    print(
+        f"{DIRNAME}/ in sync with {UPSTREAM}" if not dirty(d) else f"{DIRNAME}/ has unsaved edits"
+    )
 
 
 def cmd_save(root, args):
@@ -498,12 +501,12 @@ def cmd_next(root, args):
     except Fail:
         who = None
     mine = [
-        t for t in tickets
+        t
+        for t in tickets
         if t.place == "open" and t.status != "open" and who and t.get("assignee") == who
     ]
     ready = [
-        t for t in tickets
-        if t.place == "open" and t.status == "open" and not blockers(t, by_id)
+        t for t in tickets if t.place == "open" and t.status == "open" and not blockers(t, by_id)
     ]
     ready.sort(key=lambda t: (t.priority, t.get("created"), t.id))
     for t in mine:
@@ -561,7 +564,9 @@ def cmd_set(root, args):
         if key == "status" and value not in STATUSES:
             raise Fail(f"status must be one of {', '.join(STATUSES)}; use close to close")
         if value.startswith("[") or key in ("tags", "blocked_by", "relates_to", "decisions"):
-            value = parse_value(value) if value.startswith("[") else [v for v in value.split(",") if v]
+            value = (
+                parse_value(value) if value.startswith("[") else [v for v in value.split(",") if v]
+            )
         fields[key] = value or None
     if fields.get("status") == "open":
         # Back to open releases the claim.
@@ -585,8 +590,11 @@ def cmd_close(root, args):
     if args.by:
         find(d, args.by)
     t.update(
-        status="closed", resolution=args.resolution, reason=args.reason,
-        by=args.by, closed=today(),
+        status="closed",
+        resolution=args.resolution,
+        reason=args.reason,
+        by=args.by,
+        closed=today(),
     )
     move(d, t, "closed")
     save(root, d, f"Close {t.id} as {args.resolution}")
@@ -599,8 +607,15 @@ def cmd_reopen(root, args):
     if t.place == "open":
         raise Fail(f"{t.id} is not closed")
     note = f"\nReopened {today()}: {' '.join(args.reason.split())}\n"
-    t.update(status="open", resolution=None, reason=None, by=None, closed=None,
-             assignee=None, claimed=None)
+    t.update(
+        status="open",
+        resolution=None,
+        reason=None,
+        by=None,
+        closed=None,
+        assignee=None,
+        claimed=None,
+    )
     t.path.write_text(t.text.rstrip("\n") + "\n" + note)
     move(d, t, "open")
     save(root, d, f"Reopen {t.id}")

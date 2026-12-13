@@ -59,7 +59,10 @@ class Agents(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "TICKETS_AGENT"}
         p = subprocess.run(
             [sys.executable, str(SCRIPT), *args],
-            cwd=repo, capture_output=True, text=True, env=env,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env=env,
         )
         self.assertEqual(p.returncode, code, p.stdout + p.stderr)
         return p.stdout + p.stderr
@@ -157,12 +160,16 @@ class SyncTest(Agents):
         self.run_t(self.a, "save", "-m", "add")
         self.run_t(self.b, "sync")
         # Alice pushes another file in the gap between Bob's fetch and push.
-        self.pre_push_race(self.b, "echo alice > .tickets/a.md && " + self.tickets_cmd("save", "-m", "a"))
+        self.pre_push_race(
+            self.b, "echo alice > .tickets/a.md && " + self.tickets_cmd("save", "-m", "a")
+        )
         self.write(self.b, "b.md", "bob\n")
         self.run_t(self.b, "save", "-m", "b")
         self.assertTrue((self.b / ".tickets/a.md").exists())
         # Same file: Bob loses and nothing of his is pushed.
-        self.pre_push_race(self.b, "echo alice > .tickets/shared.md && " + self.tickets_cmd("save", "-m", "s"))
+        self.pre_push_race(
+            self.b, "echo alice > .tickets/shared.md && " + self.tickets_cmd("save", "-m", "s")
+        )
         self.write(self.b, "shared.md", "bob\n")
         self.run_t(self.b, "save", "-m", "s", code=3)
         self.run_t(self.a, "sync")
@@ -234,12 +241,20 @@ class ReadTest(Agents):
     def test_ls_filters_and_history(self):
         self.start()
         self.make(self.a, "t-0001", "Open one", tags="[ui]")
-        self.make(self.a, "t-0002", "Old one", place="closed/", resolution="wontfix",
-                  reason="not our problem")
+        self.make(
+            self.a,
+            "t-0002",
+            "Old one",
+            place="closed/",
+            resolution="wontfix",
+            reason="not our problem",
+        )
         self.assertIn("t-0001", self.run_t(self.a, "ls", "--tag", "ui"))
         self.assertNotIn("t-0002", self.run_t(self.a, "ls"))
-        self.assertIn("t-0002  closed:wontfix  Old one — not our problem",
-                      self.run_t(self.a, "ls", "--history"))
+        self.assertIn(
+            "t-0002  closed:wontfix  Old one — not our problem",
+            self.run_t(self.a, "ls", "--history"),
+        )
 
     def test_show_lists_what_links_here(self):
         self.start()
@@ -269,7 +284,9 @@ class ClaimTest(Agents):
         self.run_t(self.a, "claim", "t-0001")
         # Bob claims by hand from the stale state, as a racing agent would.
         path = self.b / ".tickets/t-0001.md"
-        path.write_text(path.read_text().replace("status: open", "status: in_progress\nassignee: bob"))
+        path.write_text(
+            path.read_text().replace("status: open", "status: in_progress\nassignee: bob")
+        )
         out = self.run_t(self.b, "save", "-m", "claim", code=3)
         self.assertIn("assignee: bob", out)
         self.assertIn("@alice", self.run_t(self.b, "ls"))
@@ -301,10 +318,14 @@ class CloseTest(Agents):
         self.make(self.a, "t-0002", "Memoise user lookups")
         self.run_t(self.a, "close", "t-0002", "wontfix", code=1)
         self.run_t(self.a, "close", "t-0002", "duplicate", "--reason", "same work", code=1)
-        self.run_t(self.a, "close", "t-0002", "duplicate", "--reason", "same work", "--by", "t-0001")
+        self.run_t(
+            self.a, "close", "t-0002", "duplicate", "--reason", "same work", "--by", "t-0001"
+        )
         self.assertTrue((self.a / ".tickets/closed/t-0002.md").exists())
-        self.assertIn("closed:duplicate  Memoise user lookups — same work (by t-0001)",
-                      self.run_t(self.b, "ls", "--history"))
+        self.assertIn(
+            "closed:duplicate  Memoise user lookups — same work (by t-0001)",
+            self.run_t(self.b, "ls", "--history"),
+        )
         self.run_t(self.a, "reopen", "t-0002", "--reason", "different cache layer")
         text = (self.a / ".tickets/t-0002.md").read_text()
         self.assertIn("status: open", text)
@@ -321,8 +342,9 @@ class CloseTest(Agents):
 
     def test_archive_moves_old_closed_tickets(self):
         self.start()
-        self.make(self.a, "t-0001", "Old thing", place="closed/", resolution="done",
-                  closed="2020-01-01")
+        self.make(
+            self.a, "t-0001", "Old thing", place="closed/", resolution="done", closed="2020-01-01"
+        )
         self.make(self.a, "t-0002", "Recent thing")
         self.run_t(self.a, "close", "t-0002")
         self.assertIn("archived 1", self.run_t(self.a, "archive"))
@@ -340,8 +362,14 @@ class NewTest(Agents):
 
     def test_new_checks_history_and_decisions(self):
         self.start()
-        self.make(self.a, "t-0001", "Dark mode for settings page", place="closed/",
-                  resolution="wontfix", reason="brand rules forbid dark themes")
+        self.make(
+            self.a,
+            "t-0001",
+            "Dark mode for settings page",
+            place="closed/",
+            resolution="wontfix",
+            reason="brand rules forbid dark themes",
+        )
         out = self.run_t(self.a, "new", "Add dark mode to settings", code=2)
         self.assertIn("t-0001", out)
         self.assertIn("brand rules forbid dark themes", out)
