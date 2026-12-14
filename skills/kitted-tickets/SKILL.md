@@ -24,10 +24,9 @@ tickets/closed/t101.md   closed, with a resolution and a reason
   With a branch starting with its id and a hyphen on the remote (`t110-...`):
   claimed. In `tickets/closed/`: done. There is no status field to keep in
   step.
-- **Claiming** is creating that branch with a first commit that puts your
-  name on the ticket, and pushing it. If two agents claim at once, git
-  accepts the first push and rejects the second, because their first commits
-  differ.
+- **Claiming** is creating that branch with an empty first commit and
+  pushing it. If two agents claim at once, git accepts the first push and
+  rejects the second, because their first commits differ.
 - **Closing** is the last commit on the branch, so the ticket shows as closed
   on the main branch when the work is merged.
 - **New tickets reach other agents when merged**, through a pull or merge
@@ -87,23 +86,17 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
    git ls-remote --heads origin 't110-*'
    ```
 
-5. Claim it. Use the `branch` from the ticket, mark the ticket as yours, and
-   push:
+5. Claim it, using the `branch` from the ticket:
 
    ```bash
    git switch -c t110-export-reports-csv --no-track origin/main
-   ```
-
-   In `tickets/t110.md` set `assignee: <your name>`. Then:
-
-   ```bash
-   git commit -am "Claim t110 ($(od -An -N4 -tx1 /dev/urandom | tr -d ' \n'))"
+   git commit --allow-empty -m "Claim t110 ($(od -An -N4 -tx1 /dev/urandom | tr -d ' \n'))"
    git push -u origin t110-export-reports-csv
    ```
 
-   The random token in the message makes every claim commit unique. Without
-   it, two agents sharing a git identity and claiming in the same second make
-   identical commits, and the second push reports "Everything up-to-date"
+   The claim commit changes no files. The random token in its message makes
+   every claim commit unique. Without it, two agents sharing a git identity
+   and claiming in the same second make identical commits, and the second push reports "Everything up-to-date"
    instead of failing, so both think they hold the ticket.
 
    If the push is rejected, another agent claimed it first. Go back to your
@@ -156,13 +149,16 @@ decided against.
 - `priority`: 1 (highest) to 4; 3 by default.
 - No dates: git records when a ticket was created, claimed and closed, in the
   commits that did it.
-- Optional: `assignee`, `tags`, `blocked_by`, `parent`, `relates_to`,
-  `decisions` (decision record numbers).
+- Optional:
+  - `tags`: the features or parts of the system the ticket touches, such as
+    `billing`, `api` or `cli`, so related tickets can be found together. Not
+    the kind of work (`bug`, `feature`) and not decision records.
+  - `relates_to`: related tickets.
+  - `decisions`: decision records the ticket follows from or affects.
+  - `blocked_by`: tickets that must be closed first.
 - Front matter is flat: `key: value`, lists inline as `[a, b]`, no comments.
 - Links are stored on one side only. Find the other side by searching for the
   id: `git grep -l t110 origin/main -- tickets`.
-- To group tickets, give them a shared tag or a `parent` ticket. Neither is
-  required.
 
 ## Close with a reason
 
