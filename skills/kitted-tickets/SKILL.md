@@ -79,7 +79,8 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
    lowest number, which is the oldest.
 3. Read it, and the tickets and decision records it links to. If it needs
    work from a linked ticket that is still open (its file is still directly
-   in `tickets/` on the main branch), leave it and choose another.
+   in `tickets/` on the main branch), leave it and choose another. If it
+   has a "Needs from user" line, ask the user for that before claiming.
 4. Check it is still free. No output means free:
 
    ```bash
@@ -135,13 +136,41 @@ decided against.
    ```
 
 4. Copy `<skill-dir>/assets/ticket.md` to `tickets/t<number>.md` and fill it
-   in: the id, a `branch` of the id plus a few words, a title stating the
-   outcome, what and why, and at least one acceptance criterion an agent can
-   check.
+   in as "Write a good ticket" says, with a `branch` of the id plus a few
+   words.
 5. Commit it on the branch you are on, or on a new branch for a batch of
    tickets, and get it merged through a pull or merge request. If two new
    tickets took the same number, the second one conflicts when merged;
    renumber it.
+
+## Write a good ticket
+
+The ticket is all the next agent gets; the conversation that produced it is
+gone. Write it so an agent with no other context can finish the work, and
+another can check it is done.
+
+- **Title:** the outcome, stated as done: "Reports export to CSV".
+- **Why**, in a few sentences, and any decision the user made while the
+  ticket was written ("not streaming: files stay under 10 MB"). Otherwise the
+  next agent proposes the rejected idea again.
+- **Where to look:** the files or modules involved. No line numbers, which go
+  stale, and no step-by-step plan: the agent doing the work plans it.
+- **Acceptance criteria an agent can check:** a command or something it can
+  observe ("`app export --csv` writes a header row"), not "works well" or "is
+  fast". Name only checks particular to this ticket; tests, docs and CI are
+  covered by "Definition of done".
+- **Out of scope:** what not to touch or add. Agents left alone tend to widen
+  the work. Ideas for later go here too, not into new tickets, so a later
+  history search finds them.
+- **Needs from user:** anything only the user can provide, such as
+  credentials, an account or a decision. Leave the line out when there is
+  none.
+- **Size:** one agent session and one pull or merge request a person can
+  review. If the title needs "and", or the criteria cover unrelated parts of
+  the system, split it.
+
+Before committing, ask: could an agent start this without asking a question?
+If not, add what is missing.
 
 ## Ticket fields
 
