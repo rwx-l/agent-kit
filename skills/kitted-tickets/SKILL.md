@@ -105,9 +105,27 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
    and pick other work.
 
 6. Do the work on that branch, and push every commit as you go.
-7. When the work is complete, close the ticket as the last commit on the
-   branch (see "Close with a reason"). It shows as closed on the main branch
-   once merged.
+7. When the acceptance criteria and the "Definition of done" are met, tick
+   the criteria and close the ticket as the last commit on the branch (see
+   "Close with a reason"). It shows as closed on the main branch once
+   merged.
+
+## Definition of done
+
+Every ticket's work includes, without the ticket saying so:
+
+- tests for the new behaviour;
+- updates to any docs the change makes wrong;
+- any CI changes it needs, with CI passing;
+- local development still working, including a way to run the feature
+  without real credentials when it needs them.
+
+Tests and docs go in the same pull or merge request as the change, not in
+later tickets, which leave untested or wrongly documented code on the main
+branch meanwhile. They become tickets of their own only when the work stands
+apart from any feature, such as setting up CI or a test harness.
+
+A project's `AGENTS.md` or `CLAUDE.md` can add to or change this list.
 
 ## Create a ticket
 
