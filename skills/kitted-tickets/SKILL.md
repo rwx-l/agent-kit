@@ -26,8 +26,6 @@ tickets/closed/t101.md   closed, with a resolution and a reason
   ticket `in_progress`, and pushing it. If two agents claim at once, git
   accepts the first push and rejects the second, because their first commits
   differ.
-- **Every pushed commit shows the work is alive.** A ticket branch with no
-  push for 24 hours is stale.
 - **Closing** is the last commit on the branch, so the ticket shows as closed
   on the main branch when the work is merged.
 - **New tickets reach other agents when merged**, through a pull or merge
@@ -74,12 +72,6 @@ Tickets being worked on, by whom, and when each branch was last pushed:
 git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(committerdate:relative)' 'refs/remotes/origin/t[0-9]*'
 ```
 
-Stale ticket branches, with no push for 24 hours:
-
-```bash
-git for-each-ref --format='%(committerdate:unix) %(refname:lstrip=3)' 'refs/remotes/origin/t[0-9]*' | awk -v cutoff=$(( $(date +%s) - 86400 )) '$1 < cutoff {print $2}'
-```
-
 ## Pick up work
 
 1. Fetch, then look at the open tickets and the ticket branches.
@@ -124,15 +116,12 @@ git for-each-ref --format='%(committerdate:unix) %(refname:lstrip=3)' 'refs/remo
    branch (see "Close with a reason"). It shows as closed on the main branch
    once merged.
 
-## Stopping early and stale branches
+## Stopping early
 
-- **Stopping without finishing:** add a short note at the end of the ticket
-  saying what is done and what is left, commit and push it, and tell the
-  user. If nothing is worth keeping, release the ticket instead by deleting
-  your branch: `git push origin --delete <branch>`.
-- **A stale branch** (no push for 24 hours): tell the user which ticket, who,
-  and when it was last pushed. Don't take it over. The user decides whether to
-  delete the branch, which frees the ticket, or to have someone continue on it.
+Add a short note at the end of the ticket saying what is done and what is
+left, commit and push it, and tell the user. If nothing is worth keeping,
+release the ticket instead by deleting your branch:
+`git push origin --delete <branch>`.
 
 ## Create a ticket
 
