@@ -192,15 +192,14 @@ If not, add what is missing.
 
 ## Break down a feature
 
-When the user asks for a feature ("implement Google SSO"), turn it into a
-few tickets that can be merged one by one, so work ships early and often.
+When the user asks for a feature, turn it into a few tickets that can be
+merged one by one, so work ships early and often.
 
 1. Search history for the feature as in "Create a ticket".
 2. Split it into end-to-end slices, not layers. The first ticket is the
-   smallest version that works and can be merged ("Existing users can sign
-   in with Google"). Each later ticket adds to it (sign-up through Google,
-   error handling, requiring SSO). Splitting by layer (schema, then backend,
-   then UI) ships nothing until the last ticket is done.
+   smallest version that works and can be merged. Each later ticket adds to
+   it. Splitting by layer (schema, then backend, then UI) ships nothing
+   until the last ticket is done.
 3. Make later tickets depend on the first one, not on each other, where you
    can. A chain lets only one agent work at a time; a fan-out lets several
    work once the first is merged.
@@ -215,6 +214,17 @@ few tickets that can be merged one by one, so work ships early and often.
    their review.
 7. Write each ticket as in "Create a ticket", taking numbers in order, and
    commit the batch on one new branch.
+
+**Example only, not a template.** Take the slices from the feature and the
+code in front of you, not from this list. For "implement Google SSO", one
+possible split:
+
+| Ticket | Title | Needs |
+| --- | --- | --- |
+| t120 | Existing users can sign in with Google | – |
+| t121 | New users can sign up with Google | t120 |
+| t122 | Failed Google sign-ins show a clear error | t120 |
+| t123 | Admins can require Google sign-in | t120 |
 
 ## Ticket fields
 
