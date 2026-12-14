@@ -36,8 +36,8 @@ tickets/closed/t101.md   closed, with a resolution and a reason
 
 - Name a ticket branch exactly as the ticket's `branch` says.
 - Never force-push a ticket branch.
-- Never work on a ticket that has a branch you didn't create, unless the user
-  says so.
+- Never work on a ticket another agent holds. Resume only a ticket assigned
+  to you, or one the user asks you to continue.
 - Read tickets from the remote's main branch (`origin/main` below; use the
   repo's own main branch name), not from your own branch, which can be out of
   date.
@@ -116,12 +116,26 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
    branch (see "Close with a reason"). It shows as closed on the main branch
    once merged.
 
-## Stopping early
+## Pausing and resuming
 
-Add a short note at the end of the ticket saying what is done and what is
-left, commit and push it, and tell the user. If nothing is worth keeping,
-release the ticket instead by deleting your branch:
-`git push origin --delete <branch>`.
+Agents stop and pick work back up later, so a ticket stays claimed while its
+work is paused.
+
+- **Before stopping:** push your commits, then add a short note at the end of
+  the ticket saying what is done and what is left, and commit and push that
+  too. The note is how the next session, yours or another's, knows where to
+  start: `Progress 2026-12-14: parser done; CSV writer and tests left.`
+- **To resume** a ticket assigned to you, or one the user asks you to
+  continue:
+
+  ```bash
+  git fetch origin
+  git switch t110-export-reports-csv
+  git pull --ff-only
+  ```
+
+  Then read the ticket's last note and carry on. This works in the clone
+  where the work started and in a fresh one.
 
 ## Create a ticket
 
