@@ -179,9 +179,20 @@ If not, add what is missing.
 - No dates: git records when a ticket was created, claimed and closed, in the
   commits that did it.
 - Optional:
-  - `tags`: the features or parts of the system the ticket touches, such as
-    `billing`, `api` or `cli`, so related tickets can be found together. Not
-    the kind of work (`bug`, `feature`) and not decision records.
+  - `tags`: the parts of the system the ticket touches, such as `billing`,
+    `api` or `cli`, so related tickets can be found together. Not the kind
+    of work (`bug`, `feature`), not one feature's name (`google-sso`; link
+    those tickets with `relates_to`), and not decision records.
+
+    Reuse tags already in use. This lists them, most used first:
+
+    ```bash
+    git grep -h '^tags:' origin/main -- tickets | sed -E 's/^tags: *\[(.*)\]/\1/' | tr ',' '\n' | tr -d ' ' | grep . | sort | uniq -c | sort -rn
+    ```
+
+    Add a new tag only if none fits and it names a lasting part of the
+    system that later tickets will also touch. A few tags used often find
+    more than many used once.
   - `relates_to`: related tickets, including any that must be done first;
     say which in the description ("needs t109 first").
   - `decisions`: decision records the ticket follows from or affects.
