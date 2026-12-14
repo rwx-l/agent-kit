@@ -16,7 +16,6 @@ after it exists on the remote. Only git is needed.
 ```
 tickets/t109.md          open, in_progress and in_review tickets
 tickets/closed/t101.md   closed, with a resolution and a reason
-tickets/archive/         closed tickets moved out of the way
 ```
 
 - **Each ticket names its branch** when it is created:
@@ -147,8 +146,8 @@ decided against.
    git grep -i -l -E 'dark (mode|theme)' origin/main -- tickets docs/adr docs/decisions adr
    ```
 
-   That covers open, closed and archived tickets and decision records. No
-   output means no matches.
+   That covers open and closed tickets and decision records. No output
+   means no matches.
 2. Read the matches.
    - Already open: add to that ticket instead.
    - Rejected before (closed as `wontfix`, or a decision against it): tell
@@ -218,6 +217,3 @@ done) works the same way, on any branch, through a pull or merge request.
 To reopen: `git mv tickets/closed/<id>.md tickets/`, set `status: open`,
 remove `resolution`, `reason`, `by` and `closed`, add a last line
 `Reopened <date>: <why>`, then `git add tickets` and commit.
-
-When `tickets/closed/` gets long, move tickets closed more than 90 days ago to
-`tickets/archive/` in one commit. Archived tickets still turn up in searches.
