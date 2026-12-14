@@ -14,16 +14,18 @@ after it exists on the remote. Only git is needed.
 ## How it works
 
 ```
-tickets/t109.md          open, in_progress and in_review tickets
+tickets/t109.md          tickets not yet done
 tickets/closed/t101.md   closed, with a resolution and a reason
 ```
 
 - **Each ticket names its branch** when it is created:
   `branch: t110-export-reports-csv`. Every agent uses exactly that name.
-- **A ticket is claimed** while any branch starting with its id and a hyphen
-  exists on the remote (`t110-...`).
-- **Claiming** is creating that branch with a first commit that marks the
-  ticket `in_progress`, and pushing it. If two agents claim at once, git
+- **A ticket's state is where it is.** In `tickets/` with no branch: free.
+  With a branch starting with its id and a hyphen on the remote (`t110-...`):
+  claimed. In `tickets/closed/`: done. There is no status field to keep in
+  step.
+- **Claiming** is creating that branch with a first commit that puts your
+  name on the ticket, and pushing it. If two agents claim at once, git
   accepts the first push and rejects the second, because their first commits
   differ.
 - **Closing** is the last commit on the branch, so the ticket shows as closed
@@ -59,10 +61,10 @@ Fetch first, so the views below are current:
 git fetch --prune origin
 ```
 
-Open tickets on the main branch:
+Tickets not yet done, on the main branch:
 
 ```bash
-git grep -E '^(# |status:|priority:|blocked_by:|branch:)' origin/main -- 'tickets/t*.md'
+git grep -E '^(# |priority:|blocked_by:|branch:)' origin/main -- 'tickets/t*.md'
 ```
 
 Tickets being worked on, by whom, and when each branch was last pushed:
@@ -74,8 +76,8 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
 ## Pick up work
 
 1. Fetch, then look at the open tickets and the ticket branches.
-2. Choose a ticket that is `open`, has no branch, and isn't blocked, by
-   priority and then age. A ticket is blocked while any id in its
+2. Choose a ticket that has no branch and isn't blocked, by priority and
+   then age. A ticket is blocked while any id in its
    `blocked_by` is still a file directly in `tickets/` on the main branch.
 3. Read it, and the tickets and decision records it links to.
 4. Check it is still free. No output means free:
@@ -91,8 +93,8 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
    git switch -c t110-export-reports-csv --no-track origin/main
    ```
 
-   In `tickets/t110.md` set `status: in_progress`, `assignee: <your name>`
-   and `claimed: <date -u +%F>`. Then:
+   In `tickets/t110.md` set `assignee: <your name>` and
+   `claimed: <date -u +%F>`. Then:
 
    ```bash
    git commit -am "Claim t110 ($(od -An -N4 -tx1 /dev/urandom | tr -d ' \n'))"
@@ -109,9 +111,7 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
    and pick other work.
 
 6. Do the work on that branch, and push every commit as you go.
-7. When it's up for review, set `status: in_review` and `review: <link to the
-   pull or merge request>`, and commit.
-8. When the work is complete, close the ticket as the last commit on the
+7. When the work is complete, close the ticket as the last commit on the
    branch (see "Close with a reason"). It shows as closed on the main branch
    once merged.
 
@@ -153,12 +153,11 @@ decided against.
 ## Ticket fields
 
 - `id` is `t` and a number; the file is `tickets/<id>.md`.
-- `status`: `open`, `in_progress`, `in_review` or `closed`.
 - `priority`: 1 (highest) to 4; 3 by default. `type`: `task`, `bug`,
   `feature` or `chore`.
 - Dates (`created`, `claimed`, `closed`) are UTC, from `date -u +%F`.
 - Optional: `assignee`, `tags`, `blocked_by`, `parent`, `relates_to`,
-  `decisions` (decision record numbers), `review`.
+  `decisions` (decision record numbers).
 - Front matter is flat: `key: value`, lists inline as `[a, b]`, no comments.
 - Links are stored on one side only. Find the other side by searching for the
   id: `git grep -l t110 origin/main -- tickets`.
@@ -174,10 +173,9 @@ mkdir -p tickets/closed
 git mv tickets/t110.md tickets/closed/
 ```
 
-In `tickets/closed/t110.md` set `status: closed`, `resolution` (`done`,
-`wontfix`, `duplicate` or `superseded`) and `closed: <date -u +%F>`. Anything
-but `done` also needs `reason`, and `duplicate` or `superseded` need
-`by: <id>`. Then:
+In `tickets/closed/t110.md` set `resolution` (`done`, `wontfix`, `duplicate`
+or `superseded`) and `closed: <date -u +%F>`. Anything but `done` also needs
+`reason`, and `duplicate` or `superseded` need `by: <id>`. Then:
 
 ```bash
 git add tickets
@@ -195,6 +193,6 @@ recording it as a decision record and linking it in `decisions`.
 Closing a ticket that was never claimed (a duplicate, or work that won't be
 done) works the same way, on any branch, through a pull or merge request.
 
-To reopen: `git mv tickets/closed/<id>.md tickets/`, set `status: open`,
-remove `resolution`, `reason`, `by` and `closed`, add a last line
-`Reopened <date>: <why>`, then `git add tickets` and commit.
+To reopen: `git mv tickets/closed/<id>.md tickets/`, remove `resolution`,
+`reason`, `by` and `closed`, add a last line `Reopened <date>: <why>`, then
+`git add tickets` and commit.

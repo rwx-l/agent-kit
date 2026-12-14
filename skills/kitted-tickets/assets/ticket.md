@@ -1,6 +1,5 @@
 ---
 id: t110
-status: open
 priority: 3
 type: task
 branch: t110-export-reports-csv
