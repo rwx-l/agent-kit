@@ -105,9 +105,14 @@ git for-each-ref --format='%(committerdate:unix) %(refname:lstrip=3)' 'refs/remo
    and `claimed: <date -u +%F>`. Then:
 
    ```bash
-   git commit -am "Claim t110"
+   git commit -am "Claim t110 ($(od -An -N4 -tx1 /dev/urandom | tr -d ' \n'))"
    git push -u origin t110-export-reports-csv
    ```
+
+   The random token in the message makes every claim commit unique. Without
+   it, two agents sharing a git identity and claiming in the same second make
+   identical commits, and the second push reports "Everything up-to-date"
+   instead of failing, so both think they hold the ticket.
 
    If the push is rejected, another agent claimed it first. Go back to your
    previous branch, delete yours (`git branch -D t110-export-reports-csv`),
