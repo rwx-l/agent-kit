@@ -1,182 +1,145 @@
 ---
 name: kitted-tickets
-description: Track work as Markdown tickets on a dedicated git branch that parallel agents share, using only git. Use when picking up work ("what's next"), creating, claiming, updating or closing a ticket, or checking whether something was planned or decided before. Not for issues in a hosted tracker.
+description: Track work as Markdown tickets in the project's own repo, claimed by pushing a branch named after the ticket, so parallel agents never take the same work. Use when picking up work ("what's next"), creating, claiming, updating or closing a ticket, or checking whether something was planned or decided before. Not for issues in a hosted tracker.
 ---
 
 # Tickets
 
-Tickets are Markdown files on a `tickets` branch of the project's own repo.
-Only git is needed, version 2.42 or newer. Run every command from the root of
-the code checkout.
+Tickets are Markdown files in a `tickets/` folder on the code branch. Who is
+working on what is shown by branches: a ticket is taken while a branch named
+after it exists on the remote. Only git is needed.
 
 `<skill-dir>` is the folder holding this file.
 
 ## How it works
 
-- The `tickets` branch is checked out at `.tickets/`, apart from the code, so
-  the code branch and its files are never touched. `.tickets/` is hidden from
-  `git status`.
-- Pull before reading or changing tickets, and push straight after every
-  change. Git refuses a push that is behind the remote; that refusal is what
-  stops two agents claiming the same ticket.
-- Layout on the branch:
+```
+tickets/t109.md          open, in_progress and in_review tickets
+tickets/closed/t101.md   closed, with a resolution and a reason
+tickets/archive/         closed tickets moved out of the way
+```
 
-  ```
-  <id>.md           open, in_progress and in_review tickets
-  closed/<id>.md    closed, with a resolution and a reason
-  archive/<id>.md   closed tickets moved out of the way
-  ```
+- **Each ticket names its branch** when it is created:
+  `branch: t110-export-reports-csv`. Every agent uses exactly that name.
+- **A ticket is claimed** while any branch starting with its id and a hyphen
+  exists on the remote (`t110-...`).
+- **Claiming** is creating that branch with a first commit that marks the
+  ticket `in_progress`, and pushing it. If two agents claim at once, git
+  accepts the first push and rejects the second, because their first commits
+  differ.
+- **Every pushed commit shows the work is alive.** A ticket branch with no
+  push for 24 hours is stale.
+- **Closing** is the last commit on the branch, so the ticket shows as closed
+  on the main branch when the work is merged.
+- **New tickets reach other agents when merged**, through a pull or merge
+  request like any change. The user approves new work before agents pick it
+  up.
 
 ## Rules
 
-These keep parallel agents from destroying each other's work:
+- Name a ticket branch exactly as the ticket's `branch` says.
+- Never force-push a ticket branch.
+- Never work on a ticket that has a branch you didn't create, unless the user
+  says so.
+- Read tickets from the remote's main branch (`origin/main` below; use the
+  repo's own main branch name), not from your own branch, which can be out of
+  date.
 
-- Never force-push the `tickets` branch.
-- Never resolve a conflict in a ticket file. A conflict means another agent
-  changed that ticket first, and their change wins (see "Save").
-- Sync before editing a ticket, and save each change straight away.
-- Never commit ticket files to the code branch.
+## Setup
 
-## Set up
+Once per repo, when the user wants tickets: create `tickets/` with a first
+ticket through a pull or merge request. Then suggest to the user:
 
-### Once per repo
+- in the git host's settings, block force-pushes to branches matching `t*`,
+  and delete branches after they are merged;
+- adding a line to the project's `AGENTS.md` or `CLAUDE.md`: `Work is
+  tracked with the kitted-tickets skill.`
 
-`git ls-remote --exit-code --heads origin tickets` exits with 2 when there is
-no `tickets` branch yet. Create it only when the user wants tickets:
+## See the state
 
-```bash
-git worktree add --orphan -b tickets .tickets
-printf '# Tickets\n\nManaged with the kitted-tickets skill.\n' > .tickets/README.md
-git -C .tickets add README.md
-git -C .tickets commit -m "Start tickets"
-git -C .tickets push origin tickets
-git -C .tickets switch --detach
-git branch -D tickets
-echo /.tickets/ >> "$(git rev-parse --git-common-dir)/info/exclude"
-```
-
-Then ask the user to protect the `tickets` branch against force-pushes and
-deletion in the git host's branch protection settings. Agents can ignore
-instructions; they can't get past that. Also suggest adding a line to the
-project's `AGENTS.md` or `CLAUDE.md`: `Work is tracked with the kitted-tickets
-skill.`
-
-### Once per clone or worktree
+Fetch first, so the views below are current:
 
 ```bash
-git fetch origin +refs/heads/tickets:refs/remotes/origin/tickets
-git worktree add --detach .tickets origin/tickets
-grep -qx /.tickets/ "$(git rev-parse --git-common-dir)/info/exclude" || echo /.tickets/ >> "$(git rev-parse --git-common-dir)/info/exclude"
+git fetch --prune origin
 ```
 
-The checkout is detached so that several worktrees of one clone can each have
-their own `.tickets/`.
-
-## Sync
-
-Before reading or changing tickets:
+Open tickets on the main branch:
 
 ```bash
-git fetch origin +refs/heads/tickets:refs/remotes/origin/tickets &&
-  git -C .tickets rebase origin/tickets
+git grep -E '^(# |status:|priority:|blocked_by:|branch:)' origin/main -- 'tickets/t*.md'
 ```
 
-If the rebase refuses because of unsaved changes, save them first.
-
-## Save
-
-Straight after each change, one change per commit. The commands are chained
-with `&&` so that nothing runs after a step fails:
+Tickets being worked on, by whom, and when each branch was last pushed:
 
 ```bash
-git -C .tickets add -A &&
-  git -C .tickets commit -m "Claim t-3f9a" &&
-  git -C .tickets push origin HEAD:tickets
+git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(committerdate:relative)' 'refs/remotes/origin/t[0-9]*'
 ```
 
-If the push is rejected, another agent pushed first. Replay your change on
-theirs and push again:
+Stale ticket branches, with no push for 24 hours:
 
 ```bash
-git fetch origin +refs/heads/tickets:refs/remotes/origin/tickets &&
-  git -C .tickets rebase origin/tickets &&
-  git -C .tickets push origin HEAD:tickets
+git for-each-ref --format='%(committerdate:unix) %(refname:lstrip=3)' 'refs/remotes/origin/t[0-9]*' | awk -v cutoff=$(( $(date +%s) - 86400 )) '$1 < cutoff {print $2}'
 ```
-
-Without the `&&`, a push after a failed rebase reports "Everything
-up-to-date", which looks like success but saved nothing.
-
-If that rebase stops with a conflict, the other agent changed the same ticket,
-and their change wins. Undo yours, keeping a record of it:
-
-```bash
-git -C .tickets rebase --abort &&
-  git -C .tickets diff origin/tickets...HEAD &&
-  git -C .tickets reset --hard origin/tickets
-```
-
-Tell the user what was lost (the diff), re-read the ticket, and redo the
-change only if it still makes sense. If it was a claim, pick other work.
-
-## Ticket files
-
-Copy `<skill-dir>/assets/ticket.md` to `.tickets/<id>.md`.
-
-- **id:** `t-` and four random hex digits. Check it isn't taken:
-
-  ```bash
-  id="t-$(printf '%04x' "$RANDOM")"; ls .tickets/"$id".md .tickets/*/"$id".md 2>/dev/null || echo "$id is free"
-  ```
-
-- **Front matter** is flat: `key: value`, with lists written inline as
-  `[a, b]`. No comments in it.
-- **status:** `open`, `in_progress`, `in_review` or `closed`.
-- **priority:** 1 (highest) to 4; 3 by default. **type:** `task`, `bug`,
-  `feature` or `chore`.
-- **Dates** (`created`, `claimed`, `closed`) are UTC, from `date -u +%F`, so
-  agents on different machines agree.
-- **Optional:** `assignee`, `tags`, `blocked_by`, `parent`, `relates_to`,
-  `decisions` (decision record numbers), and `review` (a link to the pull or
-  merge request).
-- **Links are stored on one side only** (`blocked_by`, `parent`,
-  `relates_to`). Find the other side by searching for the id:
-  `grep -rl t-3f9a .tickets`.
-- To group tickets, give them a shared tag or a `parent` ticket. Neither is
-  required.
 
 ## Pick up work
 
-1. Sync.
-2. Get an overview of the open tickets:
+1. Fetch, then look at the open tickets and the ticket branches.
+2. Choose a ticket that is `open`, has no branch, and isn't blocked, by
+   priority and then age. A ticket is blocked while any id in its
+   `blocked_by` is still a file directly in `tickets/` on the main branch.
+3. Read it, and the tickets and decision records it links to.
+4. Check it is still free. No output means free:
 
    ```bash
-   grep -E '^(# |status:|priority:|assignee:|blocked_by:)' .tickets/t-*.md
+   git ls-remote --heads origin 't110-*'
    ```
 
-   Take your own `in_progress` tickets first, then `open` ones that aren't
-   blocked, by priority and then age. A ticket is blocked while any id in its
-   `blocked_by` is still a file directly in `.tickets/`.
-3. Read the ticket and the tickets and decision records it links to.
-4. Claim it: set `status: in_progress`, `assignee: <your name>` and
-   `claimed: <UTC date>`, then save with the message `Claim <id>`. Never take
-   over a ticket someone else holds unless the user says so.
-5. Do the work.
-6. When it's up for review: set `status: in_review` and `review: <link>`,
-   then save. It stays yours.
-7. When it's merged, or done if there's no review: close it (below).
-8. Stopping without finishing: set `status: open`, remove `assignee` and
-   `claimed`, then save.
+5. Claim it. Use the `branch` from the ticket, mark the ticket as yours, and
+   push:
+
+   ```bash
+   git switch -c t110-export-reports-csv --no-track origin/main
+   ```
+
+   In `tickets/t110.md` set `status: in_progress`, `assignee: <your name>`
+   and `claimed: <date -u +%F>`. Then:
+
+   ```bash
+   git commit -am "Claim t110"
+   git push -u origin t110-export-reports-csv
+   ```
+
+   If the push is rejected, another agent claimed it first. Go back to your
+   previous branch, delete yours (`git branch -D t110-export-reports-csv`),
+   and pick other work.
+
+6. Do the work on that branch, and push every commit as you go.
+7. When it's up for review, set `status: in_review` and `review: <link to the
+   pull or merge request>`, and commit.
+8. When the work is complete, close the ticket as the last commit on the
+   branch (see "Close with a reason"). It shows as closed on the main branch
+   once merged.
+
+## Stopping early and stale branches
+
+- **Stopping without finishing:** add a short note at the end of the ticket
+  saying what is done and what is left, commit and push it, and tell the
+  user. If nothing is worth keeping, release the ticket instead by deleting
+  your branch: `git push origin --delete <branch>`.
+- **A stale branch** (no push for 24 hours): tell the user which ticket, who,
+  and when it was last pushed. Don't take it over. The user decides whether to
+  delete the branch, which frees the ticket, or to have someone continue on it.
 
 ## Create a ticket
 
 New work is checked against what is already planned and what was already
 decided against.
 
-1. Search history with several wordings, since the same idea gets different
-   names:
+1. Search history on the main branch with several wordings, since the same
+   idea gets different names:
 
    ```bash
-   grep -ril -E 'dark (mode|theme)' .tickets docs/adr docs/decisions adr 2>/dev/null
+   git grep -i -l -E 'dark (mode|theme)' origin/main -- tickets docs/adr docs/decisions adr
    ```
 
    That covers open, closed and archived tickets and decision records. No
@@ -187,31 +150,69 @@ decided against.
      the user and quote the reason. Create it only if they still want it, and
      link the old one in `relates_to` or `decisions`.
    - Related but different: create it, with `relates_to`.
-3. Sync, pick an id, copy the template, and fill it in: a title stating the
+3. Take the next number. This prints the highest id so far:
+
+   ```bash
+   git ls-tree -r --name-only origin/main -- tickets | sed -nE 's#.*/t([0-9]+)\.md$#\1#p' | sort -n | tail -1
+   ```
+
+4. Copy `<skill-dir>/assets/ticket.md` to `tickets/t<number>.md` and fill it
+   in: the id, a `branch` of the id plus a few words, a title stating the
    outcome, what and why, and at least one acceptance criterion an agent can
-   check. Save with the message `New <id>: <title>`.
+   check.
+5. Commit it on the branch you are on, or on a new branch for a batch of
+   tickets, and get it merged through a pull or merge request. If two new
+   tickets took the same number, the second one conflicts when merged;
+   renumber it.
+
+## Ticket fields
+
+- `id` is `t` and a number; the file is `tickets/<id>.md`.
+- `status`: `open`, `in_progress`, `in_review` or `closed`.
+- `priority`: 1 (highest) to 4; 3 by default. `type`: `task`, `bug`,
+  `feature` or `chore`.
+- Dates (`created`, `claimed`, `closed`) are UTC, from `date -u +%F`.
+- Optional: `assignee`, `tags`, `blocked_by`, `parent`, `relates_to`,
+  `decisions` (decision record numbers), `review`.
+- Front matter is flat: `key: value`, lists inline as `[a, b]`, no comments.
+- Links are stored on one side only. Find the other side by searching for the
+  id: `git grep -l t110 origin/main -- tickets`.
+- To group tickets, give them a shared tag or a `parent` ticket. Neither is
+  required.
 
 ## Close with a reason
 
-Set `status: closed`, `resolution` (`done`, `wontfix`, `duplicate` or
-`superseded`) and `closed: <UTC date>`. Anything but `done` also needs
-`reason`, and `duplicate` or `superseded` need `by: <id>`. Then move it:
+On the ticket's branch, move the ticket, then edit it, then commit:
 
 ```bash
-mkdir -p .tickets/closed
-git -C .tickets mv <id>.md closed/
+mkdir -p tickets/closed
+git mv tickets/t110.md tickets/closed/
 ```
 
-Save with the message `Close <id> as <resolution>`.
+In `tickets/closed/t110.md` set `status: closed`, `resolution` (`done`,
+`wontfix`, `duplicate` or `superseded`) and `closed: <date -u +%F>`. Anything
+but `done` also needs `reason`, and `duplicate` or `superseded` need
+`by: <id>`. Then:
+
+```bash
+git add tickets
+git commit -m "Close t110"
+git push
+```
+
+The `git add` matters: `git mv` stages the file as it was before your edit.
 
 The reason is what a later agent finds when the idea comes back, so write it
 so they can act on it: "rate limits are enforced at the gateway, see decision
 0004", not "not needed". If the decision will shape later work, suggest
 recording it as a decision record and linking it in `decisions`.
 
-To reopen: `git -C .tickets mv closed/<id>.md .`, set `status: open`, remove
-`resolution`, `reason`, `by` and `closed`, and add a last line
-`Reopened <UTC date>: <why>`. Save.
+Closing a ticket that was never claimed (a duplicate, or work that won't be
+done) works the same way, on any branch, through a pull or merge request.
 
-When `closed/` gets long, move tickets closed more than 90 days ago to
-`archive/` in one commit. Archived tickets still turn up in searches.
+To reopen: `git mv tickets/closed/<id>.md tickets/`, set `status: open`,
+remove `resolution`, `reason`, `by` and `closed`, add a last line
+`Reopened <date>: <why>`, then `git add tickets` and commit.
+
+When `tickets/closed/` gets long, move tickets closed more than 90 days ago to
+`tickets/archive/` in one commit. Archived tickets still turn up in searches.
