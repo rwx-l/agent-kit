@@ -76,9 +76,10 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
 ## Pick up work
 
 1. Fetch, then look at the open tickets and the ticket branches.
-2. Choose a ticket that has no branch and isn't blocked, by priority and
-   then age. A ticket is blocked while any id in its
-   `blocked_by` is still a file directly in `tickets/` on the main branch.
+2. Choose a ticket that has no branch and isn't blocked: highest priority
+   first, then the lowest number, which is the oldest. A ticket is blocked
+   while any id in its `blocked_by` is still a file directly in `tickets/` on
+   the main branch.
 3. Read it, and the tickets and decision records it links to.
 4. Check it is still free. No output means free:
 
@@ -93,8 +94,7 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
    git switch -c t110-export-reports-csv --no-track origin/main
    ```
 
-   In `tickets/t110.md` set `assignee: <your name>` and
-   `claimed: <date -u +%F>`. Then:
+   In `tickets/t110.md` set `assignee: <your name>`. Then:
 
    ```bash
    git commit -am "Claim t110 ($(od -An -N4 -tx1 /dev/urandom | tr -d ' \n'))"
@@ -153,9 +153,9 @@ decided against.
 ## Ticket fields
 
 - `id` is `t` and a number; the file is `tickets/<id>.md`.
-- `priority`: 1 (highest) to 4; 3 by default. `type`: `task`, `bug`,
-  `feature` or `chore`.
-- Dates (`created`, `claimed`, `closed`) are UTC, from `date -u +%F`.
+- `priority`: 1 (highest) to 4; 3 by default.
+- No dates: git records when a ticket was created, claimed and closed, in the
+  commits that did it.
 - Optional: `assignee`, `tags`, `blocked_by`, `parent`, `relates_to`,
   `decisions` (decision record numbers).
 - Front matter is flat: `key: value`, lists inline as `[a, b]`, no comments.
@@ -174,8 +174,8 @@ git mv tickets/t110.md tickets/closed/
 ```
 
 In `tickets/closed/t110.md` set `resolution` (`done`, `wontfix`, `duplicate`
-or `superseded`) and `closed: <date -u +%F>`. Anything but `done` also needs
-`reason`, and `duplicate` or `superseded` need `by: <id>`. Then:
+or `superseded`). Anything but `done` also needs `reason`, and `duplicate` or
+`superseded` need `by: <id>`. Then:
 
 ```bash
 git add tickets
@@ -194,5 +194,5 @@ Closing a ticket that was never claimed (a duplicate, or work that won't be
 done) works the same way, on any branch, through a pull or merge request.
 
 To reopen: `git mv tickets/closed/<id>.md tickets/`, remove `resolution`,
-`reason`, `by` and `closed`, add a last line `Reopened <date>: <why>`, then
+`reason` and `by`, add a last line `Reopened: <why>`, then
 `git add tickets` and commit.
