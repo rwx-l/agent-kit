@@ -63,7 +63,7 @@ git fetch --prune origin
 Tickets not yet done, on the main branch:
 
 ```bash
-git grep -E '^(# |priority:|blocked_by:|branch:)' origin/main -- 'tickets/t*.md'
+git grep -E '^(# |priority:|relates_to:|branch:)' origin/main -- 'tickets/t*.md'
 ```
 
 Tickets being worked on, by whom, and when each branch was last pushed:
@@ -75,11 +75,11 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
 ## Pick up work
 
 1. Fetch, then look at the open tickets and the ticket branches.
-2. Choose a ticket that has no branch and isn't blocked: highest priority
-   first, then the lowest number, which is the oldest. A ticket is blocked
-   while any id in its `blocked_by` is still a file directly in `tickets/` on
-   the main branch.
-3. Read it, and the tickets and decision records it links to.
+2. Choose a ticket that has no branch: highest priority first, then the
+   lowest number, which is the oldest.
+3. Read it, and the tickets and decision records it links to. If it needs
+   work from a linked ticket that is still open (its file is still directly
+   in `tickets/` on the main branch), leave it and choose another.
 4. Check it is still free. No output means free:
 
    ```bash
@@ -153,9 +153,9 @@ decided against.
   - `tags`: the features or parts of the system the ticket touches, such as
     `billing`, `api` or `cli`, so related tickets can be found together. Not
     the kind of work (`bug`, `feature`) and not decision records.
-  - `relates_to`: related tickets.
+  - `relates_to`: related tickets, including any that must be done first;
+    say which in the description ("needs t109 first").
   - `decisions`: decision records the ticket follows from or affects.
-  - `blocked_by`: tickets that must be closed first.
 - Front matter is flat: `key: value`, lists inline as `[a, b]`, no comments.
 - Links are stored on one side only. Find the other side by searching for the
   id: `git grep -l t110 origin/main -- tickets`.
