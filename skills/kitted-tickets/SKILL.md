@@ -1,6 +1,6 @@
 ---
 name: kitted-tickets
-description: Track work as Markdown tickets in the project's own repo, claimed by pushing a branch named after the ticket, so parallel agents never take the same work. Use when picking up work ("what's next"), creating, claiming, updating or closing a ticket, or checking whether something was planned or decided before. Not for issues in a hosted tracker.
+description: Track work as Markdown tickets in the project's own repo, claimed by pushing a branch named after the ticket, so parallel agents never take the same work. Use when picking up work ("what's next"), breaking a feature into tickets, creating, claiming, updating or closing a ticket, or checking whether something was planned or decided before. Not for issues in a hosted tracker.
 ---
 
 # Tickets
@@ -171,6 +171,32 @@ another can check it is done.
 
 Before committing, ask: could an agent start this without asking a question?
 If not, add what is missing.
+
+## Break down a feature
+
+When the user asks for a feature ("implement Google SSO"), turn it into a
+few tickets that can be merged one by one, so work ships early and often.
+
+1. Search history for the feature as in "Create a ticket".
+2. Split it into end-to-end slices, not layers. The first ticket is the
+   smallest version that works and can be merged ("Existing users can sign
+   in with Google"). Each later ticket adds to it (sign-up through Google,
+   error handling, requiring SSO). Splitting by layer (schema, then backend,
+   then UI) ships nothing until the last ticket is done.
+3. Make later tickets depend on the first one, not on each other, where you
+   can. A chain lets only one agent work at a time; a fan-out lets several
+   work once the first is merged.
+4. Create tickets only for work to be done soon. Ideas for later go in the
+   first ticket's "Out of scope".
+5. Link every later ticket to the first with `relates_to` and say what it
+   needs in its description. Give the first ticket the highest priority of
+   the batch.
+6. Show the user the breakdown before writing files, as a table: number,
+   title, priority, needs, tags. Write the tickets once they agree. If they
+   are not there to ask, write them; the pull or merge request is then
+   their review.
+7. Write each ticket as in "Create a ticket", taking numbers in order, and
+   commit the batch on one new branch.
 
 ## Ticket fields
 
