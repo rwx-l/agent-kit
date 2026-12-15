@@ -1,6 +1,6 @@
 ---
 name: kitted-skill-feedback
-description: Diagnose corrections to ticket or architecture decision record (ADR) proposals and existing records. Use when a user requests a revision, rejects part of a proposal or reviews a substantive edit, to decide whether the producing skill needs improvement before correcting the record.
+description: Diagnose substantive corrections to skill-guided work, including ticket and ADR proposals, existing records, code and reviews. Use when a user requests a revision, rejects part of an earlier output or reviews an edit, to decide whether the producing skill needs improvement before correcting the output.
 ---
 
 # Learn from corrections
@@ -11,8 +11,9 @@ Do not change a shared skill merely because a user edited something.
 
 ## Compare before changing anything
 
-For each substantive correction, read the original proposal or record,
-the requested or actual edit, and the reason for it. Use the review,
+For each substantive correction, read the original output (whether a
+proposal or already accepted work), the requested or actual edit, and
+the reason for it. Use the review,
 conversation or git diff and history as available. Routine state updates,
 such as closing a completed ticket, do not need this investigation.
 
@@ -36,7 +37,7 @@ reason for the edit are missing, say what is unknown.
   information available at the time. A general rule or template change
   would help in other projects.
 - **Execution error.** The applicable instructions already required
-  the correct behaviour. Correct the record. Check why the rule was
+  the correct behaviour. Correct the output. Check why the rule was
   missed; do not add another copy of it. Treat a demonstrated discovery
   or usability problem as a separate skill gap.
 - **Skill version or selection problem.** The relevant rule exists but
@@ -51,11 +52,12 @@ If evidence is insufficient, report uncertainty rather than guessing.
 
 ## Decide whether to improve a skill
 
-Ask: with the same request, evidence and constraints as before, would
-following the original skill have produced the corrected outcome?
+For a suspected skill gap, ask: could an agent reasonably following the
+original skill, with the same request, evidence and constraints, still
+have made the mistake?
 
-If not, identify the missing or conflicting instruction and show how
-a revised instruction would change the result. Check that it applies
+If so, identify the missing or conflicting instruction and show how
+a revised instruction would prevent the mistake. Check that it applies
 beyond the current project and does not duplicate an existing rule.
 One clear counterexample can establish a gap; repeated mistakes alone
 do not prove one.
@@ -70,16 +72,17 @@ needed.
    Put the smallest reusable correction in the appropriate instruction,
    description or template. Keep project decisions out of shared skills.
 2. With authority to change the source, prepare the skill update through
-   its normal review and approval process. Check the original case and
+   its normal review and approval process. Permission to correct an
+   output does not by itself authorise changes to a shared skill. Check the original case and
    at least one contrasting case where the new rule should not change the
    outcome. Report which checks were actually performed.
 3. Once approved, update the installed skill through the project's usual
    installation mechanism and verify that the revised instructions and
    any required version or lock metadata are present. Do not silently
    edit a vendored copy or claim a pending source change is installed.
-4. Revisit the affected proposal or record using the revised skill.
-   Preserve the user's intended changes and check related records for
-   inconsistencies introduced by the correction.
+4. Revisit the affected output using the revised skill. Preserve the
+   user's intended changes and check related work for inconsistencies
+   introduced by the correction.
 
 If the source, approval or installation is unavailable, explain the
 blocker and propose the skill patch. Leave the dependent agent-authored
@@ -87,10 +90,11 @@ correction pending unless the user authorises a local fix first. Never
 revert a correction the user has already made just to enforce this order.
 Do not delay an urgent safety correction for a skill review.
 
-For other classifications, correct the record without waiting for an
-unnecessary skill change. Follow its existing review and history rules:
-revise drafts, and preserve accepted decision history when the decision
-itself changes. Do not disguise a new decision as an editorial fix.
+For other classifications, correct the output without waiting for an
+unnecessary skill change. Follow the project's existing review and
+history rules: revise drafts, preserve accepted decision history when
+the decision itself changes, and keep tests and docs consistent with
+code corrections. Do not disguise a new decision as an editorial fix.
 
 ## Examples, not templates
 
@@ -103,3 +107,6 @@ itself changes. Do not disguise a new decision as an editorial fix.
 - An ADR binds the project to a particular installed skill. If the
   original skill did not distinguish architectural decisions from
   development guidance, add that distinction before revising the ADR.
+- A code review identifies a missing error path. If the coding skill
+  already requires that path to be handled, fix the code and add a
+  regression test rather than repeating the rule in the shared skill.
