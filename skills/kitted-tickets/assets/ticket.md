@@ -8,12 +8,12 @@ branch: t110-export-reports-csv
 Why it is needed, and any decision already made, in a few sentences. The
 files or modules involved.
 
-Needs from user: credentials, an account or a decision only the user can
-give. Delete this line if there is none.
+Needs from user: identify missing access or a decision that blocks this
+work. Omit secrets. Delete this line if nothing is missing.
 
 ## Acceptance criteria
 
-- [ ] Something an agent can check
+- [ ] Give a concrete input or action and the observable result.
 
 ## Out of scope
 
