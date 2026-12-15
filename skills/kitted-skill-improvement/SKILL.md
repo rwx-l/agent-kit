@@ -1,5 +1,5 @@
 ---
-name: kitted-skill-feedback
+name: kitted-skill-improvement
 description: Diagnose substantive corrections to any skill-guided work, including code, tests, commits, tickets, ADRs, documentation and reviews. Use when a user requests a revision, rejects part of an earlier output or reviews a substantive edit, to decide whether the producing skill needs improvement before correcting the output.
 ---
 
