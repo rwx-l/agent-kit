@@ -1,6 +1,6 @@
 ---
 name: kitted-tickets
-description: Track work as Markdown tickets in the project's own repo, claimed by pushing a branch named after the ticket, so parallel agents never take the same work. Use when picking up work ("what's next"), breaking a feature into tickets, creating, claiming, updating or closing a ticket, or checking whether something was planned or decided before. Not for issues in a hosted tracker.
+description: Plan and track work as Markdown tickets in the project's own repo, with branches for claims. Use when breaking a feature into usable increments, reviewing a backlog, picking up work ("what's next"), creating, claiming, updating or closing a ticket, or checking earlier ticket outcomes. Excludes hosted issue trackers.
 ---
 
 # Tickets
@@ -49,8 +49,8 @@ ticket through a pull or merge request. Then suggest to the user:
 
 - in the git host's settings, block force-pushes to branches matching `t*`,
   and delete branches after they are merged;
-- adding a line to the project's `AGENTS.md` or `CLAUDE.md`: `Work is
-  tracked with the kitted-tickets skill.`
+- pointing to `tickets/` in the project's `AGENTS.md` or `CLAUDE.md` if
+  the location is hard to find. Leave skill selection to skill descriptions.
 
 ## See the state
 
@@ -80,7 +80,8 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
 3. Read it, and the tickets and decision records it links to. If it needs
    work from a linked ticket that is still open (its file is still directly
    in `tickets/` on the main branch), leave it and choose another. If it
-   has a "Needs from user" line, ask the user for that before claiming.
+   has a "Needs from user" line, check what the user already supplied or
+   approved. Ask only for what is still missing before claiming.
 4. Check it is still free. No output means free:
 
    ```bash
@@ -114,7 +115,7 @@ git for-each-ref --format='%(refname:lstrip=3)  %(authorname)  last push %(commi
 
 Every ticket's work includes, without the ticket saying so:
 
-- tests for the new behaviour;
+- tests for the new behaviour and checks that earlier workflows still work;
 - updates to any docs the change makes wrong;
 - any CI changes it needs, with CI passing;
 - local development still working, including a way to run the feature
@@ -180,51 +181,74 @@ another can check it is done.
 - **Out of scope:** what not to touch or add. Agents left alone tend to widen
   the work. Ideas for later go here too, not into new tickets, so a later
   history search finds them.
-- **Needs from user:** anything only the user can provide, such as
-  credentials, an account or a decision. Leave the line out when there is
-  none.
+- **Needs from user:** only missing input that blocks this work, such as
+  access to a test account or a decision. Leave the line out when there is
+  none. Keep secrets out of tickets.
 - **Size:** one agent session and one pull or merge request a person can
   review. If the title needs "and", or the criteria cover unrelated parts of
   the system, split it.
 
-Before committing, ask: could an agent start this without asking a question?
-If not, add what is missing.
+Before committing, check that an agent can start with just the ticket,
+its links and any input listed under "Needs from user".
 
 ## Break down a feature
 
-When the user asks for a feature, turn it into a few tickets that can be
-merged one by one, so work ships early and often.
+When planning a feature or reviewing a backlog, trace the dependencies
+to find the first point at which someone can use the feature for its
+intended purpose. Raising a ticket's priority won't remove a prerequisite.
+
+### Keep a working first version
+
+- Name who can do what, with which real input, and how they can check
+  the result. Put that check in the first usable ticket's acceptance
+  criteria. For an integration, a simulated response alone cannot
+  demonstrate the real workflow.
+- Include the minimum setup and safeguards needed for that outcome.
+  If a dependency could invalidate the design, exercise it in that
+  first workflow. Use test doubles for repeatable tests. For a live
+  integration, specify an authorised check and report what remains
+  unverified if access is unavailable.
+- For each prerequisite, ask what prevents the first workflow from
+  shipping without it. Fold small essentials into the first usable
+  ticket. Defer optional infrastructure and abstractions. If a separate
+  prerequisite is unavoidable, explain why and name the first usable
+  ticket it unlocks.
+- After each planned merge, ask what someone could still use if work
+  stopped there. Keep earlier workflows working as the feature grows.
+
+### Propose the breakdown
 
 1. Search history for the feature as in "Create a ticket".
-2. Split it into end-to-end slices, not layers. The first ticket is the
-   smallest version that works and can be merged. Each later ticket adds to
-   it. Splitting by layer (schema, then backend, then UI) ships nothing
-   until the last ticket is done.
-3. Make later tickets depend on the first one, not on each other, where you
-   can. A chain lets only one agent work at a time; a fan-out lets several
-   work once the first is merged.
+2. Start with the smallest usable end-to-end workflow. Add one observable
+   improvement per later ticket. Keep standalone work such as fixing CI
+   separate when it has its own purpose.
+3. List only genuine dependencies. Allow independent improvements to
+   proceed in parallel once the first version works.
 4. Create tickets only for work to be done soon. Ideas for later go in the
    first ticket's "Out of scope".
-5. Link every later ticket to the first with `relates_to` and say what it
-   needs in its description. Give the first ticket the highest priority of
-   the batch.
-6. Show the user the breakdown before writing files, as a table: number,
-   title, priority, needs, tags. Write the tickets once they agree. If they
-   are not there to ask, write them; the pull or merge request is then
-   their review.
+5. Link later tickets to the first usable ticket with `relates_to` and
+   state prerequisites in the description. Give that first workflow and
+   any unavoidable prerequisites the highest priority in the batch.
+6. Before writing files, show the user a table with number, title,
+   priority, needs and tags. Point out the first usable ticket and how
+   the user can verify it. Write the tickets once they agree. If they
+   are unavailable, write them for review in the pull or merge request.
 7. Write each ticket as in "Create a ticket", taking numbers in order, and
    commit the batch on one new branch.
 
-**Example only, not a template.** Take the slices from the feature and the
-code in front of you, not from this list. For "implement Google SSO", one
-possible split:
+**Example.** For Google sign-in, suppose an admin can already link
+accounts. Adapt the breakdown to the feature and the code in front of you.
 
-| Ticket | Title | Needs |
-| --- | --- | --- |
-| t120 | Existing users can sign in with Google | – |
-| t121 | New users can sign up with Google | t120 |
-| t122 | Failed Google sign-ins show a clear error | t120 |
-| t123 | Admins can require Google sign-in | t120 |
+| Ticket | Title | Priority | Needs | Tags |
+| --- | --- | --- | --- | --- |
+| t120 | Existing users can sign in with Google | 1 | – | auth |
+| t121 | New users can sign up with Google | 2 | t120 | auth |
+| t122 | Users can link Google from settings | 2 | t120 | auth, settings |
+| t123 | Admins can require Google sign-in | 3 | t120 | auth, admin |
+
+After t120, an existing user with a linked test account can sign in
+through Google and see their own profile. A cancelled or failed sign-in
+leaves them signed out. The first ticket covers both paths.
 
 ## Ticket fields
 
